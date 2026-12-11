@@ -58,3 +58,11 @@ Para cargar facturas sin depender de otro programa, descargue la plantilla en el
 **Emitidas:** N Factura, Fecha Expedición, Emisor NIF, Cliente Nombre, Cliente NIF, Base Imponible, IVA, Cuota IVA, Total y Estado.
 
 > **Ojo:** las columnas se reconocen por su nombre, sin importar mayúsculas, tildes ni signos, pero deben existir. Si falta alguna obligatoria, el programa lo dice y no carga nada.
+
+## Cambiar la cuenta de facturas ya grabadas
+
+Marque las facturas en el listado y pulse **«Cambiar cuenta de las marcadas…»**: puede ponerles otra cuenta de gasto o de ingreso, otro proveedor o cliente, o las dos cosas. Se rehacen los asientos de las facturas y de sus pagos o cobros; importes, IVA, fechas y números no cambian.
+
+Si lo que cambia es la **cuenta de un proveedor o cliente**, cámbiela en su ficha y marque **«Pasar sus facturas a las cuentas nuevas»**. Los asientos que hizo a mano contra la cuenta antigua no se mueven; si queda vacía, puede borrarla en el cuadro de cuentas.
+
+No se cambia nada en ejercicios cerrados, ni lo que alteraría un modelo ya presentado (347, 180 y 190 al cambiar de tercero; 111 y 115 al pasar un gasto con retención a la 621 o desde ella). El 303 no cambia nunca.

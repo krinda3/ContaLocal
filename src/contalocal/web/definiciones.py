@@ -13,6 +13,7 @@ from contalocal.domain.errores import ErrorContable
 from contalocal.domain.pgc import nombre_pgc
 from contalocal.domain.tesoreria import pendiente
 from contalocal.exportacion.tabla import DINERO, ENTERO, FECHA, PORCENTAJE, TEXTO, Columna, Tabla, formatear
+from contalocal.servicios import correcciones as svc_correcciones
 from contalocal.servicios import cuentas as svc_cuentas
 from contalocal.servicios.informes import balance_sumas_y_saldos, libro_iva, mayor_general
 from contalocal.web.comun import cuentas_para_listas
@@ -120,6 +121,8 @@ class ListadoTerceros(Listado):
         Campo("grupo_cuenta", "Grupo de la cuenta nueva", "select", opciones=[("", "Según la clase (proveedor 400, cliente 430)")] + list(svc_cuentas.GRUPOS_DE_TERCERO.items()),
               ayuda="Sólo se usa al crear con la cuenta vacía", solo_alta=True),
         Campo("cuenta_irpf", "Cuenta de IRPF", sugerencias=_cuentas_del_plan, lista="cuentas"),
+        Campo("pasar_facturas", "Pasar sus facturas a las cuentas nuevas", "checkbox", solo_edicion=True, ancho=2,
+              ayuda="Marque al cambiar la cuenta contable o la de gasto o ingreso: se rehacen los asientos de sus facturas y pagos de los ejercicios abiertos"),
         Campo("recargo_equivalencia", "Recargo de equivalencia", "checkbox"), Campo("no_incluir_347", "No incluir en el 347", "checkbox"), Campo("generico", "Genérico (varios en uno)", "checkbox"),
         Campo("criterio_caja", "Aplicar criterio de caja", "checkbox"), Campo("reagp", "REAGP (agricultura, ganadería y pesca)", "checkbox"),
         Campo("cuenta_gasto", "Subcuenta de gasto (proveedor) o de ingreso (cliente)", sugerencias=_cuentas_del_plan, lista="cuentas", ayuda="Se propone en sus facturas", seccion="Por defecto en las facturas"),
@@ -177,7 +180,12 @@ class ListadoTerceros(Listado):
         ficha["forma_pago_id"] = int(datos["forma_pago"]) if datos.get("forma_pago") else None
         if id is None:
             return str(svc_cuentas.crear_tercero(ctx.sesion, ctx.empresa.id, clase, datos["nombre"], grupo_cuenta=datos.get("grupo_cuenta"), **extra, **ficha).id)
-        svc_cuentas.modificar_tercero(ctx.sesion, ctx.sesion.get(Tercero, int(id)), clase, datos["nombre"], **extra, **ficha)
+        tercero = ctx.sesion.get(Tercero, int(id))
+        gasto_anterior = tercero.cuenta_gasto_id
+        svc_cuentas.modificar_tercero(ctx.sesion, tercero, clase, datos["nombre"], **extra, **ficha)
+        if datos.get("pasar_facturas") in (True, "on", "True", "1"):
+            gasto = ctx.sesion.get(Cuenta, tercero.cuenta_gasto_id) if tercero.cuenta_gasto_id and tercero.cuenta_gasto_id != gasto_anterior else None
+            svc_correcciones.pasar_a_la_cuenta_del_tercero(ctx.sesion, tercero, gasto=gasto)
         return id
 
     def eliminar(self, ctx, ids):

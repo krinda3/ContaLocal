@@ -23,6 +23,7 @@ from contalocal.domain.fechas import parsear_fecha, validar_en_ejercicio
 from contalocal.domain.tesoreria import pendiente
 from contalocal.exportacion.tabla import DINERO, ENTERO, FECHA, TEXTO
 from contalocal.servicios import categorias_gasto as svc_categorias
+from contalocal.servicios import correcciones as svc_correcciones
 from contalocal.servicios import adjuntos as svc_adjuntos
 from contalocal.servicios import importar_facturas as svc_importar
 from contalocal.servicios.bloqueo import exigir_factura_libre
@@ -554,6 +555,49 @@ class ListadoFacturas(Listado):
     parametros = [Campo("desde", "Desde", "fecha"), Campo("hasta", "Hasta", "fecha")]
     importa_excel = True  # botón «Importar Excel» (facturas conciliadas con su pago o cobro, de Verifactu)
 
+    acciones_con_seleccion = [("Cambiar cuenta de las marcadas…", "accion/cuenta")]
+    CONTRAPARTIDAS = {"R": ("6", "2", "3"), "E": ("7", "2")}  # con qué empieza una cuenta de gasto (o de ingreso)
+
+    def accion(self, ctx, accion, items):
+        """Cambiar la cuenta de gasto o de ingreso, el tercero, o las dos cosas, de las facturas marcadas: todas o ninguna."""
+        if accion != "cuenta":
+            raise ErrorContable("Acción desconocida")
+        facturas = self._marcadas(ctx, items)
+        datos = {k: v for k, v in items if isinstance(v, str)}
+        clase = "P" if self.sentido == "R" else "C"
+        terceros = list(ctx.sesion.scalars(select(Tercero).where(Tercero.empresa_id == ctx.empresa.id, Tercero.clase == clase, Tercero.cuenta_id.is_not(None)).order_by(Tercero.nombre)))
+        contexto = dict(facturas=facturas, terceros=terceros, cuentas=cuentas_para_listas(ctx), sentido=self.sentido, codigo=datos.get("cuenta", "").strip(), elegido=datos.get("tercero", ""), errores=[])
+        if "cuenta" not in datos:  # primer paso: elegir
+            return "_factura_cuenta.html", contexto
+        try:
+            gasto = tercero = None
+            if contexto["codigo"]:
+                gasto = ctx.sesion.scalar(select(Cuenta).where(Cuenta.empresa_id == ctx.empresa.id, Cuenta.codigo == contexto["codigo"]))
+                if gasto is None:
+                    raise ErrorContable(f"La subcuenta {contexto['codigo']} no existe en el plan de cuentas")
+                if not gasto.codigo.startswith(self.CONTRAPARTIDAS[self.sentido]):
+                    raise ErrorContable(f"{gasto.codigo} no es una cuenta de {'gasto' if self.sentido == 'R' else 'ingreso'}: empieza por {', '.join(self.CONTRAPARTIDAS[self.sentido])}")
+            if contexto["elegido"]:
+                tercero = next((t for t in terceros if str(t.id) == contexto["elegido"]), None)
+                if tercero is None:
+                    raise ErrorContable("Elija un tercero de la lista")
+            if gasto is None and tercero is None:
+                raise ErrorContable("Indique la cuenta nueva, el tercero nuevo o las dos cosas")
+            cambiadas = sum(svc_correcciones.cambiar_proveedor_y_gasto(ctx.sesion, ctx.ejercicio, f, tercero=tercero, gasto=gasto) for f in facturas)
+            ctx.sesion.commit()
+        except ErrorContable as ex:
+            ctx.sesion.rollback()
+            contexto.update(facturas=self._marcadas(ctx, items), errores=[f"No se ha cambiado nada. {ex}"])
+            return "_factura_cuenta.html", contexto
+        return None, dict(mensaje=f"{cambiadas} factura(s) cambiada(s)")
+
+    def _marcadas(self, ctx, items) -> list[Factura]:
+        ids = [int(v) for k, v in (items or []) if k == "ids" and isinstance(v, str) and v.isdigit()]
+        facturas = [f for f in (ctx.sesion.get(Factura, i) for i in ids) if f is not None and f.ejercicio_id == ctx.ejercicio.id and f.sentido == self.sentido]
+        if not facturas:
+            raise ErrorContable("Marque al menos una factura")
+        return facturas
+
     # ---- importación del Excel de conciliación
     def importar_vista(self, ctx, nombre_fichero: str, contenido: bytes, puesto: dict | None = None) -> dict:
         """`puesto`: lo que se envió al confirmar, para volver a enseñarlo si la importación no se pudo hacer."""
@@ -696,7 +740,7 @@ class ListadoFacturasRecibidas(ListadoFacturas):
     descripcion = ("Compras y gastos. Doble clic para ver y editar; el asiento y los vencimientos se generan solos. La columna «Categoría» es la de análisis del gasto: marque facturas y use «Categoría de las marcadas…» "
                    "para cambiarla (también en ejercicios cerrados: no es un dato contable).")
     columnas = ListadoFacturas.columnas[:7] + [Col("categoria", "Categoría", TEXTO, 2.2)] + ListadoFacturas.columnas[7:]
-    acciones_con_seleccion = [("Categoría de las marcadas…", "accion/categoria")]
+    acciones_con_seleccion = ListadoFacturas.acciones_con_seleccion + [("Categoría de las marcadas…", "accion/categoria")]
 
     def filas(self, ctx, params):
         filas = super().filas(ctx, params)
@@ -714,7 +758,7 @@ class ListadoFacturasRecibidas(ListadoFacturas):
     def accion(self, ctx, accion, items):
         """Fijar la categoría de análisis de las facturas marcadas. No cambia ningún asiento, así que vale en ejercicios cerrados y trimestres presentados."""
         if accion != "categoria":
-            raise ErrorContable("Acción desconocida")
+            return super().accion(ctx, accion, items)
         if items is None:
             raise ErrorContable("Marque primero las facturas")
         datos = {k: v for k, v in items if isinstance(v, str)}

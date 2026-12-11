@@ -51,6 +51,7 @@ class Campo:
     opciones: list[tuple[str, str]] | Callable[[Contexto], list[tuple[str, str]]] | None = None
     ayuda: str = ""
     solo_alta: bool = False  # sólo se puede escribir al crear
+    solo_edicion: bool = False  # sólo se enseña al modificar
     defecto: str = ""
     sugerencias: Callable[[Contexto], list[tuple[str, str]]] | None = None  # valores propuestos para un campo de texto (datalist)
     seccion: str = ""  # el campo empieza una sección nueva del formulario con este título

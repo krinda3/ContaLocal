@@ -1,0 +1,32 @@
+{% set base = "/e/" ~ ctx.slug ~ "/" ~ ctx.ejercicio.anio ~ "/" ~ listado.nombre %}
+{% set tercero_es = 'proveedor' if sentido == 'R' else 'cliente' %}
+{% set cuenta_es = 'gasto' if sentido == 'R' else 'ingreso' %}
+<form class="formulario" hx-post="{{ base }}/accion/cuenta" hx-target="#modal-contenido" hx-swap="innerHTML">
+  <h2 id="modal-titulo">Cambiar la cuenta de las facturas marcadas</h2>
+  {% for er in errores %}<div class="aviso error" role="alert">{{ er }}</div>{% endfor %}
+  <p class="suave">Rehace los asientos de las facturas y de sus {{ 'pagos' if sentido == 'R' else 'cobros' }}. No cambia importes, IVA, fechas ni números. Rellene lo que quiera cambiar y deje vacío lo demás.</p>
+  <datalist id="dl-cuentas">{% for c, n in cuentas %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</datalist>
+  <section class="bloque">
+    <h3>{{ facturas | length }} factura(s) marcada(s)</h3>
+    <div style="max-height: 10rem; overflow: auto">
+      <table class="lineas">
+        <thead><tr><th>Nº</th><th>Fecha</th><th>{{ tercero_es | capitalize }}</th><th>Cuenta de {{ cuenta_es }}</th><th class="num">Total</th></tr></thead>
+        <tbody>
+          {% for f in facturas %}
+          <tr><td>{{ f.numero }}<input type="hidden" name="ids" value="{{ f.id }}"></td><td>{{ f.fecha_contable | fmt('fecha') }}</td><td>{{ f.tercero.nombre if f.tercero else '' }}</td>
+              <td>{{ f.cuenta_contrapartida.codigo if f.cuenta_contrapartida else '' }}</td><td class="num">{{ f.total | fmt('dinero') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <div class="campos">
+    <div class="campo"><label for="cuenta">Nueva cuenta de {{ cuenta_es }}</label><input id="cuenta" name="cuenta" type="text" list="dl-cuentas" value="{{ codigo }}" autocomplete="off"></div>
+    <div class="campo"><label for="tercero">Nuevo {{ tercero_es }} (con su cuenta)</label>
+      <select id="tercero" name="tercero"><option value="">— no cambiar —</option>{% for t in terceros %}<option value="{{ t.id }}" {% if elegido == t.id | string %}selected{% endif %}>{{ t.nombre }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="botones-formulario">
+    <button type="button" class="boton" data-cerrar-modal>Cancelar</button>
+    <button type="submit" class="boton primario">Cambiar las marcadas</button>
+  </div>
+</form>

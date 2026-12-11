@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.pool import StaticPool
 
-from contalocal.db.modelos import Banco, Cuenta, Ejercicio, Empresa, Factura, MovimientoBanco, Tercero, TipoIva
+from contalocal.db.modelos import Asiento, Banco, Cuenta, Ejercicio, Empresa, Factura, MovimientoBanco, Tercero, TipoIva
 from contalocal.db.sesion import crear_esquema, nueva_sesion
 from contalocal.web.app import crear_app
 from contalocal.web.config import Configuracion
@@ -129,4 +129,44 @@ def test_una_cuenta_de_proveedor_mal_puesta_no_importa_nada(cliente, puesta, mot
     assert "No se ha importado nada" in r.text and motivo in r.text and f'value="{puesta}"' in r.text and "Importar 2 facturas" in r.text
     s = cliente.app.state.config.sesion("prueba")
     assert s.scalar(select(Factura.id)) is None
+    s.close()
+
+
+def test_cambiar_la_cuenta_de_las_marcadas_y_desde_la_ficha(cliente):
+    vista = cliente.post(f"{BASE}/importar", files={"fichero": ("c.xlsx", _filas(), "application/vnd.ms-excel")})
+    token = re.search(r'name="token" value="([^"]+)"', vista.text).group(1)
+    cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token})
+    assert "Cambiar cuenta de las marcadas" in cliente.get(BASE).text
+    s = cliente.app.state.config.sesion("prueba")
+    ids = [str(f.id) for f in s.scalars(select(Factura))]
+    tercero = s.scalar(select(Tercero).where(Tercero.nombre == "PROVEEDOR UNO"))
+    s.close()
+    elegir = cliente.post(f"{BASE}/accion/cuenta", data={"ids": ids})
+    assert "Nueva cuenta de gasto" in elegir.text and "2 factura(s) marcada(s)" in elegir.text
+    mal = cliente.post(f"{BASE}/accion/cuenta", data={"ids": ids, "cuenta": "41000001", "tercero": ""})
+    assert "No se ha cambiado nada" in mal.text and "no es una cuenta de gasto" in mal.text
+    bien = cliente.post(f"{BASE}/accion/cuenta", data={"ids": ids, "cuenta": "62800000", "tercero": ""})
+    assert "1 factura(s) cambiada(s)" in bien.headers["HX-Trigger"]  # la otra ya estaba en la 628
+    s = cliente.app.state.config.sesion("prueba")
+    assert {f.cuenta_contrapartida.codigo for f in s.scalars(select(Factura))} == {"62800000"}
+    s.close()
+    terceros = "/e/prueba/2026/proveedores"
+    assert 'name="pasar_facturas"' in cliente.get(f"{terceros}/f/{tercero.id}").text and 'name="pasar_facturas"' not in cliente.get(f"{terceros}/nuevo").text
+
+
+def test_guardar_la_ficha_con_la_casilla_pasa_las_facturas_a_la_cuenta_nueva(cliente):
+    vista = cliente.post(f"{BASE}/importar", files={"fichero": ("c.xlsx", _filas(), "application/vnd.ms-excel")})
+    token = re.search(r'name="token" value="([^"]+)"', vista.text).group(1)
+    cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token})  # crea la 41000002 y paga la factura A-1
+    s = cliente.app.state.config.sesion("prueba")
+    tercero = s.scalar(select(Tercero).where(Tercero.nombre == "PROVEEDOR UNO")).id
+    s.close()
+    r = cliente.post("/e/prueba/2026/proveedores/guardar", data={"id": str(tercero), "nombre": "PROVEEDOR UNO", "nif": "B13521992", "cuenta": "41000002", "cuenta_gasto": "62800000",
+                                                              "pct_iva_deducible": "100", "pasar_facturas": "on"})
+    assert r.status_code == 200 and "error" not in r.headers.get("HX-Trigger", ""), r.text[:600]
+    s = cliente.app.state.config.sesion("prueba")
+    factura = s.scalar(select(Factura).where(Factura.numero_factura == "A-1"))
+    assert factura.cuenta_tercero.codigo == "41000002"
+    apuntes = {a.cuenta.codigo for m in s.scalars(select(Asiento)) for a in m.apuntes}
+    assert "41000001" not in apuntes
     s.close()

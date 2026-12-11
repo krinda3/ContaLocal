@@ -14,6 +14,7 @@
   {% if c.seccion %}<h3 class="seccion-formulario">{{ c.seccion }}</h3>{% endif %}
   <div class="campos">{% set ns.abierta = true %}
   {% endif %}
+  {% if not (c.solo_edicion and not id) %}
   <div class="campo {% if c.ancho == 2 %}doble{% endif %}">
     {% if c.tipo == "checkbox" %}
     <label class="marca"><input type="checkbox" name="{{ c.nombre }}" {% if valores.get(c.nombre) in ('on', 'True', True) %}checked{% endif %}> {{ c.titulo }}</label>
@@ -33,6 +34,7 @@
     {% if c.ayuda %}<small class="suave">{{ c.ayuda }}</small>{% endif %}
     {% endif %}
   </div>
+  {% endif %}
   {% endfor %}
   {% if ns.abierta %}</div>{% endif %}
   {% set listas = namespace(hechas=[]) %}
