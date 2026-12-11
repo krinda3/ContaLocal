@@ -1,5 +1,5 @@
 {% set base = "/e/" ~ ctx.slug ~ "/" ~ ctx.ejercicio.anio ~ "/" ~ listado.nombre %}
-<form class="formulario" hx-post="{{ base }}/guardar" hx-target="#modal-contenido" hx-swap="innerHTML">
+<form class="formulario con-pestanas" hx-post="{{ base }}/guardar" hx-target="#modal-contenido" hx-swap="innerHTML">
   <h2 id="modal-titulo">{{ listado.titulo }} · {{ 'Editar' if id else 'Añadir' }}</h2>
   {% for e in errores %}<div class="aviso error" role="alert">{{ e }}</div>{% endfor %}
   {% if id %}<input type="hidden" name="id" value="{{ id }}">{% endif %}

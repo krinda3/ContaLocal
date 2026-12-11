@@ -362,3 +362,13 @@ a.opcion.actual { border-color: var(--pistacho); }
 @media (max-width: 52rem) { .ayuda { flex-direction: column; } .ayuda-indice { position: static; max-height: none; flex-basis: auto; width: 100%; } }
 @media print { .ayuda-indice, header.barra { display: none; } .ayuda { display: block; } }
 .formulario input[aria-invalid="true"] { border-color: var(--danger); border-width: 2px; }
+
+/* ── ventanas que se mueven y formularios con pestañas ─────── */
+dialog #modal-titulo { cursor: move; user-select: none; position: sticky; top: -1.2rem; z-index: 5; background: var(--bg-panel); margin: -1.2rem -1.4rem .8rem; padding: 1.1rem 1.4rem .6rem; }
+dialog.movida::backdrop { background: rgba(0, 0, 0, .2); }
+.pestanas-form { display: flex; flex-wrap: wrap; gap: .2rem; border-bottom: 1px solid var(--border); margin: .8rem 0 .4rem; }
+.pestanas-form button { background: none; border: 0; border-bottom: 3px solid transparent; padding: .45rem .8rem; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .88rem; }
+.pestanas-form button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--pistacho); font-weight: 600; }
+.paneles-form { display: grid; align-items: start; }
+.paneles-form > section { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.paneles-form > section.activa { visibility: visible; }

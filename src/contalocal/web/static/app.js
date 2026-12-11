@@ -70,6 +70,73 @@
 
   // ── Diálogo modal ───────────────────────────────────────────────────────────────────────────────────
   function dialogo() { return document.getElementById('modal'); }
+
+  // ── La ventana se mueve arrastrando su título (doble clic en él: vuelve al centro) ──────────────────
+  // Se desplaza con left/right y top/bottom, no con transform: así la lista de sugerencias (position: fixed) sigue saliendo junto a su campo.
+  function colocar(d, x, y) {
+    d.style.left = x ? x + 'px' : ''; d.style.right = x ? -x + 'px' : '';
+    d.style.top = y ? y + 'px' : ''; d.style.bottom = y ? -y + 'px' : '';
+    d.dataset.x = x; d.dataset.y = y;
+    d.classList.toggle('movida', !!(x || y));
+  }
+  document.addEventListener('mousedown', function (e) {
+    var titulo = e.button === 0 && e.target.closest && e.target.closest('dialog #modal-titulo');
+    if (!titulo) return;
+    e.preventDefault();
+    var d = titulo.closest('dialog'), r = d.getBoundingClientRect();
+    var x0 = +d.dataset.x || 0, y0 = +d.dataset.y || 0, ratonX = e.clientX, ratonY = e.clientY;
+    function mover(ev) {  // siempre queda a la vista un trozo del título para poder recogerla
+      var dx = Math.min(Math.max(ev.clientX - ratonX, 120 - r.right), window.innerWidth - 120 - r.left);
+      var dy = Math.min(Math.max(ev.clientY - ratonY, -r.top), window.innerHeight - 60 - r.top);
+      colocar(d, x0 + dx, y0 + dy);
+    }
+    function soltar() { document.removeEventListener('mousemove', mover); document.removeEventListener('mouseup', soltar); }
+    document.addEventListener('mousemove', mover);
+    document.addEventListener('mouseup', soltar);
+  });
+  document.addEventListener('dblclick', function (e) {
+    var titulo = e.target.closest && e.target.closest('dialog #modal-titulo');
+    if (titulo) colocar(titulo.closest('dialog'), 0, 0);
+  });
+  document.addEventListener('close', function (e) { if (e.target.id === 'modal') colocar(e.target, 0, 0); }, true);
+
+  // ── Pestañas: cada sección (h3.seccion-formulario) de un formulario «con-pestanas» pasa a una pestaña ────
+  // Todos los campos siguen en el mismo formulario y se guardan juntos; los paneles ocupan el mismo hueco para que la ventana no cambie de tamaño.
+  function montarPestanas(form) {
+    if (form.querySelector('.pestanas-form')) return;
+    var titulos = Array.prototype.filter.call(form.children, function (c) { return c.matches('h3.seccion-formulario'); });
+    if (titulos.length < 2) return;
+    var barra = document.createElement('div'), paneles = document.createElement('div');
+    barra.className = 'pestanas-form'; barra.setAttribute('role', 'tablist');
+    paneles.className = 'paneles-form';
+    form.insertBefore(barra, titulos[0]);
+    form.insertBefore(paneles, titulos[0]);
+    var clave = 'pestana:' + (form.getAttribute('hx-post') || form.getAttribute('action'));
+    function activar(n) {
+      Array.prototype.forEach.call(barra.children, function (b, i) { b.setAttribute('aria-selected', i === n ? 'true' : 'false'); });
+      Array.prototype.forEach.call(paneles.children, function (p, i) { p.classList.toggle('activa', i === n); });
+      try { sessionStorage.setItem(clave, titulos[n].textContent.trim()); } catch (err) { /* sin almacenamiento */ }
+    }
+    titulos.forEach(function (titulo, n) {
+      var panel = document.createElement('section'), boton = document.createElement('button'), siguiente = titulo.nextElementSibling;
+      while (siguiente && !siguiente.matches('h3.seccion-formulario, datalist, .botones-formulario')) {
+        var otro = siguiente.nextElementSibling;
+        panel.appendChild(siguiente);
+        siguiente = otro;
+      }
+      titulo.hidden = true;
+      panel.setAttribute('role', 'tabpanel');
+      paneles.appendChild(panel);
+      boton.type = 'button'; boton.setAttribute('role', 'tab'); boton.textContent = titulo.textContent.trim();
+      boton.addEventListener('click', function () { activar(n); });
+      barra.appendChild(boton);
+    });
+    var guardada = null;
+    try { guardada = sessionStorage.getItem(clave); } catch (err) { /* sin almacenamiento */ }
+    var elegida = titulos.map(function (t) { return t.textContent.trim(); }).indexOf(guardada);
+    activar(Math.max(elegida, 0));
+  }
+  document.addEventListener('DOMContentLoaded', function () { document.querySelectorAll('form.con-pestanas').forEach(montarPestanas); });
   function cerrarModal() {
     var d = dialogo();
     if (d && d.open) d.close();
@@ -83,9 +150,10 @@
   document.addEventListener('htmx:afterSwap', function (e) {
     if (e.detail.target && e.detail.target.id === 'modal-contenido') {
       var d = dialogo();
+      e.detail.target.querySelectorAll('form.con-pestanas').forEach(montarPestanas);
       if (d && !d.open && e.detail.target.innerHTML.trim() !== '') {
         d.showModal();
-        var primero = d.querySelector('input:not([type=hidden]):not([readonly]), select, textarea');
+        var primero = (d.querySelector('.paneles-form > .activa') || d).querySelector('input:not([type=hidden]):not([readonly]), select, textarea');
         if (primero) primero.focus();
       }
       if (d && e.detail.target.querySelector('.aviso.error')) {

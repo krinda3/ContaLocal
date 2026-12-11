@@ -17,3 +17,9 @@ Esta lista la genera el propio programa a partir de su menú: siempre coincide c
 ## Lo que se genera solo
 
 Los asientos de las facturas, de los movimientos de banco, de las liquidaciones de IVA y del cierre **se crean solos**: no se teclean ni se editan a mano. Si una factura está mal, se corrige la factura y el asiento se regenera. Los **asientos manuales** son para lo que no tiene factura ni banco (nóminas, seguros, ajustes), y se puede usar una [plantilla](tema:contabilidad#asientos-manuales-y-plantillas).
+
+## Ventanas y pestañas
+
+Las ventanas se pueden **mover arrastrando su título**, para ver lo que queda debajo; con doble clic en el título vuelven al centro. No se cierran al pinchar fuera: use sus botones o la tecla Esc.
+
+La ficha de la empresa y las de proveedores y clientes están repartidas en **pestañas**. Se guarda todo de una vez, esté en la pestaña que esté.

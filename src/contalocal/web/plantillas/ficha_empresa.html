@@ -4,7 +4,7 @@
 <h1>Ficha de la empresa</h1>
 {% if mensaje %}<div class="aviso ok" role="status">{{ mensaje }}</div>{% endif %}
 {% for e in errores %}<div class="aviso error" role="alert">{{ e }}</div>{% endfor %}
-<form class="formulario ficha" method="post" action="/empresa/{{ slug }}">
+<form class="formulario ficha con-pestanas" method="post" action="/empresa/{{ slug }}">
   {% for titulo, campos in secciones %}
   <h3 class="seccion-formulario">{{ titulo }}</h3>
   <div class="campos">
