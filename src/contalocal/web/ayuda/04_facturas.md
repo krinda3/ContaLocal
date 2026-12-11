@@ -53,6 +53,8 @@ Para cargar facturas sin depender de otro programa, descargue la plantilla en el
 
 **Facturas recibidas con retención de IRPF:** ponga el porcentaje en la columna IRPF, el importe retenido (en positivo) en CuotaIRPF o los dos, y en MontoTotal lo que se paga, ya descontada la retención. Por ejemplo, base 60,00, IVA 21, MontoIVA 12,60, IRPF 15, CuotaIRPF 9,00 y MontoTotal 63,60. La retención se graba en la 4751 (o en la cuenta de IRPF de la ficha del proveedor) con su vencimiento a favor de Hacienda. No la ponga como un IVA en negativo. Si ya tiene una plantilla rellena, basta con añadir esas dos columnas al final.
 
+**Facturas emitidas con retención de IRPF** (la que le practica el cliente): use las mismas columnas IRPF y CuotaIRPF, con el importe en positivo. En Total vale base más IVA o lo que se va a cobrar: la factura queda con base más IVA, la retención va a la 473 y el cobro es la diferencia. A mano, en «Ajustes y retenciones», ponga la cuenta 473 con el importe retenido.
+
 **Proveedores y clientes nuevos al importar:** antes de grabar, la vista previa deja elegir la cuenta de cada uno y su subcuenta de gasto o ingreso. La cuenta puede quedar vacía (la siguiente libre del grupo habitual), llevar 3 cifras (la siguiente libre de ese grupo, por ejemplo 400) o la subcuenta completa, que se crea si no existe.
 
 **Emitidas:** N Factura, Fecha Expedición, Emisor NIF, Cliente Nombre, Cliente NIF, Base Imponible, IVA, Cuota IVA, Total y Estado.

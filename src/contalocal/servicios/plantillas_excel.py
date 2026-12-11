@@ -41,6 +41,8 @@ EMITIDAS = [
     ("Cuota IVA", "Cuota de IVA", False, "#,##0.00"),
     ("Total", "Total de la factura, con IVA", True, "#,##0.00"),
     ("Estado", "Estado de la factura (opcional)", False, None),
+    ("IRPF", "Porcentaje de retención de IRPF que le practica el cliente (15, 19…), si la hay (opcional)", False, "0.00"),
+    ("CuotaIRPF", "Importe retenido, en positivo. En Total puede poner base más IVA o lo que se cobra (opcional)", False, "#,##0.00"),
 ]
 TIPOS = {
     "recibidas": ("Facturas recibidas", RECIBIDAS, "Compras y gastos. Una fila por factura. El proveedor nuevo se da de alta al elegir los proveedores del trimestre."),

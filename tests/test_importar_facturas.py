@@ -14,7 +14,9 @@ from contalocal.servicios.adjuntos import AlmacenAdjuntos
 from contalocal.servicios.importar_facturas import importar, leer_excel, normalizar_nif, planificar
 
 from contalocal.db.modelos import Apunte, FacturaTrimestre, Vencimiento
-from contalocal.servicios.trimestre import cargar_recibidas, fila_de
+from contalocal.domain.facturas import total_esperado
+from contalocal.servicios.trimestre import cargar_emitidas, cargar_recibidas, fila_de
+from contalocal.servicios.vencimientos import plazos_por_defecto
 
 D = Decimal
 CABECERA = ["Nombre archivo", "Empresa", "CIF", "Fecha factura", "Num. factura", "Base imponible", "% IVA", "Monto IVA", "Monto total", "Ruta completa", "Fecha Contable",
@@ -225,7 +227,7 @@ def test_errores_y_avisos_de_la_retencion(entorno):
     assert any("menor que base + IVA − IRPF" in e for e in descuadrada.errores)
     assert not otra.errores and otra.retencion == D("10.00") and otra.cuenta_irpf.codigo == "47510001" and any("no es el 15" in a for a in otra.avisos)
     (emitida,) = planificar(sesion, ej, "E", leer_excel(excel_irpf(fila_irpf("P-5", 63.6, 15, 9))))
-    assert any("sólo se importa en las facturas recibidas" in e for e in emitida.errores)
+    assert any("No hay subcuenta de retenciones (473)" in e for e in emitida.errores)
 
 
 def test_el_irpf_pasa_por_la_lista_del_trimestre(entorno):
@@ -236,3 +238,44 @@ def test_el_irpf_pasa_por_la_lista_del_trimestre(entorno):
     assert (pendiente.irpf_pct, pendiente.irpf_cuota) == (D("15.00"), D("9.00"))
     (plan,) = planificar(sesion, ej, "R", [fila_de(sesion, pendiente)])
     assert not plan.errores and plan.retencion == D("9.00") and len(plan.lineas) == 1
+
+
+def _cuentas_de_emitidas(entorno):
+    sesion, ej = entorno[0], entorno[1]
+    c = {k: Cuenta(empresa_id=ej.empresa_id, codigo=k, nombre=k) for k in ("43000001", "47300000", "47700000", "70500000")}
+    sesion.add_all(c.values())
+    sesion.flush()
+    sesion.add(TipoIva(empresa_id=ej.empresa_id, sentido="E", numero=1, texto="General", pct_iva=D("21.00"), cuenta_iva_id=c["47700000"].id))
+    sesion.add(Tercero(empresa_id=ej.empresa_id, clase="C", nombre="CLIENTE UNO", nif="B22222222", cuenta_id=c["43000001"].id))
+    sesion.flush()
+
+
+@pytest.mark.parametrize("total", [63.6, 72.6])  # el Excel puede traer lo que se cobra o base + IVA
+def test_una_emitida_con_retencion_va_a_la_473_y_se_cobra_el_neto(entorno, total):
+    sesion, ej, almacen, _, _ = entorno
+    _cuentas_de_emitidas(entorno)
+    fila = ["CLIENTE UNO", "B22222222", "21/07/2026", "E-1", 60, 21, 12.6, total, 15, 9, "30/09/2026"]
+    (plan,) = planificar(sesion, ej, "E", leer_excel(excel_irpf(fila)))
+    assert not plan.errores and plan.total == D("72.60") and plan.retencion == D("9.00") and len(plan.lineas) == 1
+    importar(sesion, almacen, ej, "E", [plan])
+    f = sesion.scalars(select(Factura)).one()
+    assert f.total == D("72.60") and [(a.cuenta.codigo, a.importe, a.contra) for a in f.ajustes] == [("47300000", D("9.00"), "C")]
+    apuntes = {a.cuenta.codigo: a.debe - a.haber for a in sesion.scalars(select(Apunte))}
+    assert apuntes == {"43000001": D("63.60"), "47300000": D("9.00"), "47700000": D("-12.60"), "70500000": D("-60.00")}
+    assert [(v.importe, v.cuenta_id) for v in sesion.scalars(select(Vencimiento))] == [(D("63.60"), None)]
+    assert [(p.importe, p.cuenta) for p in plazos_por_defecto(f)] == [(D("63.60"), None)] and total_esperado(f) == D("72.60")
+
+
+def test_la_lista_del_trimestre_guarda_lo_que_se_cobra(entorno):
+    sesion, ej = entorno[0], entorno[1]
+    _cuentas_de_emitidas(entorno)
+    libro = Workbook()
+    libro.active.append(["N Factura", "Fecha Expedición", "Cliente Nombre", "Cliente NIF", "Base Imponible", "IVA", "Cuota IVA", "Total", "IRPF", "CuotaIRPF"])
+    libro.active.append(["E-1", "21/07/2026", "CLIENTE UNO", "B22222222", 60, 21, 12.6, 72.6, 15, 9])
+    sal = BytesIO()
+    libro.save(sal)
+    cargar_emitidas(sesion, ej.empresa_id, "e.xlsx", sal.getvalue())
+    pendiente = sesion.scalars(select(FacturaTrimestre)).one()
+    assert (pendiente.total, pendiente.irpf_cuota) == (D("63.60"), D("9.00"))
+    (plan,) = planificar(sesion, ej, "E", [fila_de(sesion, pendiente)])
+    assert not plan.errores and plan.total == D("72.60") and plan.retencion == D("9.00")

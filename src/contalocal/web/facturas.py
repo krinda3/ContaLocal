@@ -18,6 +18,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 
 from contalocal.db.modelos import Adjunto, Banco, Cuenta, ExtractoLinea, Factura, FacturaAjuste, FacturaIva, FormaPago, Tercero, TipoIva, Vencimiento
+from contalocal.domain.facturas import RETENCION_SOPORTADA
 from contalocal.domain.errores import ErrorContable
 from contalocal.domain.fechas import parsear_fecha, validar_en_ejercicio
 from contalocal.domain.tesoreria import pendiente
@@ -287,7 +288,7 @@ def aplicar_accion(ctx: Contexto, e: Estado, accion: str) -> None:
         if 0 <= i < len(e.ivas):
             del e.ivas[i]
     elif accion == "add-aj":
-        e.ajustes.append(LineaAjuste(contra="G" if e.sentido == "R" else "I"))
+        e.ajustes.append(LineaAjuste(contra="G" if e.sentido == "R" else "C"))
     elif accion.startswith("del-aj-") and accion[7:].isdigit():
         i = int(accion[7:])
         if 0 <= i < len(e.ajustes):
@@ -361,6 +362,8 @@ def completar(ctx: Contexto, e: Estado) -> None:
             l.cuota_rec = _texto_dinero(_redondear(base * pct_rec / 100))
         if not pct_rec:
             l.cuota_rec = ""
+    if e.sentido == "E":
+        _normalizar_retencion_de_emitida(e)
     # total
     try:
         suma = CERO
@@ -383,6 +386,23 @@ def completar(ctx: Contexto, e: Estado) -> None:
         e.suma_plazos = None
 
 
+def _es_retencion_soportada(ajuste: LineaAjuste) -> bool:
+    return ajuste.cuenta.strip().startswith(RETENCION_SOPORTADA)
+
+
+def _normalizar_retencion_de_emitida(e: Estado) -> None:
+    """La retención de una emitida va a la 473, contra el cliente y con el signo de la factura, se teclee como se teclee."""
+    try:
+        base = sum((_dinero_opcional(l.base, "Base") or CERO for l in e.ivas), CERO)
+        for a in filter(_es_retencion_soportada, e.ajustes):
+            a.contra = "C"
+            importe = _dinero_opcional(a.importe, "Ajuste")
+            if importe:
+                a.importe = _texto_dinero(abs(importe) if base >= 0 else -abs(importe))
+    except ValueError:
+        pass  # un importe mal tecleado ya se avisa al calcular el total
+
+
 def _plazos_propuestos(ctx: Contexto, e: Estado) -> list[LineaPlazo]:
     """Un vencimiento con el total y uno por cada retención, como en MGD. Si hace falta más de uno, se añaden con «＋ Vencimiento»."""
     if e.total is None:
@@ -392,9 +412,13 @@ def _plazos_propuestos(ctx: Contexto, e: Estado) -> list[LineaPlazo]:
     except ErrorContable:
         fecha = None
     ajustes = [(a, _dinero_opcional(a.importe, "Ajuste") or CERO) for a in e.ajustes]
+    cobro = e.total
+    if e.sentido == "E":  # lo que retiene el cliente no vence aparte: se cobra menos
+        cobro -= sum((i for a, i in ajustes if _es_retencion_soportada(a)), CERO)
+        ajustes = [(a, i) for a, i in ajustes if not _es_retencion_soportada(a)]
     tercero = ctx.sesion.get(Tercero, int(e.tercero)) if e.tercero.isdigit() else None
     forma = str(tercero.forma_pago_id) if tercero is not None and tercero.forma_pago_id else ""
-    lineas = [LineaPlazo(fecha=_fecha_texto(fecha), importe=_texto_dinero(e.total), forma=forma)]
+    lineas = [LineaPlazo(fecha=_fecha_texto(fecha), importe=_texto_dinero(cobro), forma=forma)]
     for a, importe in ajustes:
         if importe != 0:
             lineas.append(LineaPlazo(fecha=_fecha_texto(parsear_fecha(e.fecha_contable, referencia=ctx.ejercicio.fecha_inicio)) if e.fecha_contable else "", importe=_texto_dinero(-importe), cuenta=a.cuenta))

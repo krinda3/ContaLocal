@@ -192,3 +192,23 @@ def test_renumerar_por_fecha_desde_el_listado(cliente):
     s = cliente.app.state.config.sesion("prueba")
     assert [f.numero_factura for f in s.scalars(select(Factura).order_by(Factura.numero))] == ["N-1", "A-1"]
     s.close()
+
+
+def test_una_emitida_con_retencion_a_mano(cliente):
+    s = cliente.app.state.config.sesion("prueba")
+    emp = s.scalar(select(Empresa.id))
+    for codigo in ("43000001", "47300000", "47700000", "70500000"):
+        s.add(Cuenta(empresa_id=emp, codigo=codigo, nombre=codigo))
+    s.commit()
+    s.close()
+    datos = {"fecha_contable": "010726", "numero_factura": "E-1", "cuenta_tercero": "43000001", "contrapartida": "70500000", "iva-0-base": "1000,00", "iva-0-pct": "21,00", "iva-0-cuota": "210,00",
+             "iva-0-cuenta": "47700000", "iva-0-deducible": "on", "aj-0-cuenta": "47300000", "aj-0-importe": "-150", "aj-0-contra": "I", "plazos_auto": "1"}  # mal signo y mala contrapartida: se corrigen solos
+    r = cliente.post("/e/prueba/2026/facturas-emitidas/guardar", data=datos)
+    assert r.status_code == 200
+    s = cliente.app.state.config.sesion("prueba")
+    f = s.scalar(select(Factura).where(Factura.sentido == "E"))
+    assert f is not None, r.text[:900]
+    assert f.total == D("1210.00") and [(a.importe, a.contra) for a in f.ajustes] == [(D("150.00"), "C")]
+    apuntes = {ap.cuenta.codigo: ap.debe - ap.haber for a in s.scalars(select(Asiento)) for ap in a.apuntes}
+    assert apuntes == {"43000001": D("1060.00"), "47300000": D("150.00"), "47700000": D("-210.00"), "70500000": D("-1000.00")}
+    s.close()

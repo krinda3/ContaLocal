@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from contalocal.db.modelos import Banco, Cuenta, Ejercicio, Factura, FormaPago, Pago, Vencimiento
 from contalocal.db.tipos import dinero
 from contalocal.domain.errores import DocumentoConPagos, ErrorContable
+from contalocal.domain.facturas import RETENCION_SOPORTADA, retenido_por_el_cliente
 from contalocal.domain.fechas import validar_en_ejercicio
 from contalocal.domain.tesoreria import CERO
 from contalocal.domain.amortizacion import suma_meses
@@ -60,8 +61,11 @@ def repartir_en_plazos(importe: Decimal, n: int, primera_fecha: date | None, *, 
 
 def plazos_por_defecto(factura: Factura, fecha: date | None = None) -> list[PlazoVencimiento]:
     """Un plazo con el total más uno por cada ajuste (retención), con la cuenta del ajuste."""
-    plazos = [PlazoVencimiento(importe=factura.total, fecha=fecha or factura.fecha_factura or factura.fecha_contable)]
+    # lo que retiene el cliente de una emitida no es un vencimiento aparte: simplemente se cobra menos
+    plazos = [PlazoVencimiento(importe=factura.total - retenido_por_el_cliente(factura), fecha=fecha or factura.fecha_factura or factura.fecha_contable)]
     for a in factura.ajustes:
+        if factura.sentido == "E" and a.cuenta.codigo.startswith(RETENCION_SOPORTADA):
+            continue
         if a.importe != 0:
             plazos.append(PlazoVencimiento(importe=-a.importe, fecha=fecha or factura.fecha_contable, cuenta=a.cuenta.codigo))
     return plazos

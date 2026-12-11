@@ -75,12 +75,12 @@
     </table>
     {% endif %}
     {{ accion("＋ Ajuste o retención", "add-aj") }}
-    <small class="suave">Una retención de IRPF en una factura recibida va con importe negativo (por ejemplo −108,75) y crea su propio vencimiento a favor de Hacienda.</small>
+    <small class="suave">{% if e.sentido == 'R' %}Una retención de IRPF en una factura recibida va con importe negativo (por ejemplo −108,75) y crea su propio vencimiento a favor de Hacienda.{% else %}La retención de IRPF que le practican en una factura emitida va a la 473 con su importe (por ejemplo 150,00): el total sigue siendo base más IVA y se cobra la diferencia.{% endif %}</small>
   </section>
 
   <section class="bloque totales-factura">
     <div><span class="suave">Total de la factura</span><strong>{{ e.total | fmt('dinero') if e.total is not none else '—' }}</strong></div>
-    <div><span class="suave">A vencer (total + retenciones)</span><strong>{{ e.a_vencer | fmt('dinero') if e.a_vencer is not none else '—' }}</strong></div>
+    <div><span class="suave">{{ 'A vencer (total + retenciones)' if e.sentido == 'R' else 'A cobrar (total − retenciones)' }}</span><strong>{{ e.a_vencer | fmt('dinero') if e.a_vencer is not none else '—' }}</strong></div>
     <div><span class="suave">Suma de los vencimientos</span><strong>{{ e.suma_plazos | fmt('dinero') if e.suma_plazos is not none else '—' }}</strong></div>
     {% if diferencia is not none and diferencia != 0 %}<div class="descuadre"><span>Diferencia</span><strong>{{ diferencia | fmt('dinero') }}</strong></div>{% endif %}
   </section>

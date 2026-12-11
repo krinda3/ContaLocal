@@ -37,7 +37,7 @@ OBLIGATORIAS = ("nombre", "fecha_factura", "total")
 
 COLUMNAS_EMITIDAS = {  # campo → nombres de columna posibles del Excel de facturas emitidas de Verifactu (en minúsculas, sin tildes ni signos)
     "numero": ("nfactura", "nofactura", "numfactura", "numerofactura"), "fecha": ("fechaexpedicion", "fecha"), "emisor_nif": ("emisornif",), "nombre": ("clientenombre", "cliente"),
-    "nif": ("clientenif", "cifcliente"), "base": ("baseimponible",), "porcentaje_iva": ("iva",), "cuota_iva": ("cuotaiva",), "total": ("total",), "estado": ("estado",),
+    "nif": ("clientenif", "cifcliente"), "base": ("baseimponible",), "porcentaje_iva": ("iva",), "cuota_iva": ("cuotaiva",), "total": ("total",), "estado": ("estado",), "irpf": ("irpf",), "cuota_irpf": ("cuotairpf",),
 }
 
 
@@ -125,6 +125,12 @@ def cargar_emitidas(sesion: Session, empresa_id: int, fichero: str, contenido: b
             resultado.avisos.append(f"Fila {n}: falta el cliente, la fecha o el total; no se carga")
             continue
         nif, numero = _texto(d["nif"]), _texto(d["numero"])
+        pct_irpf, cuota_irpf = _dinero(d["irpf"]), _dinero(d["cuota_irpf"])
+        if pct_irpf or cuota_irpf:  # en la lista va lo que se cobra, que es lo que se busca en el extracto
+            base, iva = _dinero(d["base"]) or CERO, _dinero(d["cuota_iva"]) or CERO
+            retenido = abs(cuota_irpf) if cuota_irpf else (abs(base) * abs(pct_irpf) / 100).quantize(CERO)
+            if abs(total - (base + iva)) <= Decimal("0.02"):
+                total -= retenido if base >= 0 else -retenido
         clave = clave_de(nif, numero, fecha, total)
         if clave in existentes:
             if clave in recuperables:  # la había borrado el usuario: vuelve a la lista
@@ -139,7 +145,8 @@ def cargar_emitidas(sesion: Session, empresa_id: int, fichero: str, contenido: b
         if estado and any(m in estado.lower() for m in ("error", "anulad", "rechaz")):
             resultado.avisos.append(f"Fila {n}: la factura {numero} está en estado «{estado}» en Verifactu; se carga igualmente, revísela")
         sesion.add(FacturaTrimestre(empresa_id=empresa_id, sentido="E", clave=clave, fichero=fichero, nombre=_texto(d["nombre"]), nif=nif, fecha_factura=fecha, numero_factura=numero,
-                                    base=_dinero(d["base"]), porcentaje_iva=_dinero(d["porcentaje_iva"]), cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra=""))
+                                    base=_dinero(d["base"]), porcentaje_iva=_dinero(d["porcentaje_iva"]), cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra="",
+                                    irpf_pct=pct_irpf, irpf_cuota=cuota_irpf))
         resultado.nuevas += 1
     if not resultado.leidas:
         raise ErrorContable("El Excel no trae ninguna factura")

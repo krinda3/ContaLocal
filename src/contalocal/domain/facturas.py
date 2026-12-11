@@ -21,6 +21,16 @@ CERO = Decimal("0.00")
 _CONTRA = {"E": "CI", "R": "GP"}
 
 
+RETENCION_SOPORTADA = "473"  # lo que un cliente retiene al pagar una factura emitida: queda a cuenta de nuestro impuesto
+
+
+def retenido_por_el_cliente(factura: Factura) -> Decimal:
+    """La retención de una emitida (ajustes a la 473, en positivo y contra el cliente). El total de la factura va con IVA y sin descontarla: se cobra el total menos esto."""
+    if factura.sentido != "E":
+        return CERO
+    return sum((a.importe for a in factura.ajustes if a.cuenta.codigo.startswith(RETENCION_SOPORTADA)), CERO)
+
+
 def total_esperado(factura: Factura) -> Decimal | None:
     """Total que deben dar las líneas: Σ (base + IVA + recargo) y, en recibidas, + los ajustes (p. ej. retención de IRPF, negativa).
 
@@ -29,7 +39,7 @@ def total_esperado(factura: Factura) -> Decimal | None:
     """
     if not factura.ivas:
         return None
-    if factura.sentido == "E" and factura.ajustes:
+    if factura.sentido == "E" and any(not a.cuenta.codigo.startswith(RETENCION_SOPORTADA) for a in factura.ajustes):
         return None
     suma = sum((i.base + i.cuota_iva + i.cuota_recargo for i in factura.ivas), CERO)
     if factura.sentido == "R":
