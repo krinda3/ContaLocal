@@ -108,6 +108,7 @@
     if (titulos.length < 2) return;
     var barra = document.createElement('div'), paneles = document.createElement('div');
     barra.className = 'pestanas-form'; barra.setAttribute('role', 'tablist');
+    barra.style.setProperty('--columnas', Math.ceil(titulos.length / 2));  // siempre en dos filas
     paneles.className = 'paneles-form';
     form.insertBefore(barra, titulos[0]);
     form.insertBefore(paneles, titulos[0]);
