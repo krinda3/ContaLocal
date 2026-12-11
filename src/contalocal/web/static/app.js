@@ -77,9 +77,8 @@
     if (c) c.innerHTML = '';
   }
   document.addEventListener('click', function (e) {
+    // La ventana NO se cierra al pinchar fuera: se perdía lo tecleado (y sus propios márgenes contaban como «fuera»). Se cierra con sus botones o con Esc.
     if (e.target.closest && e.target.closest('[data-cerrar-modal]')) cerrarModal();
-    var d = dialogo();
-    if (d && e.target === d) cerrarModal(); // clic en el fondo
   });
   document.addEventListener('htmx:afterSwap', function (e) {
     if (e.detail.target && e.detail.target.id === 'modal-contenido') {
@@ -88,6 +87,11 @@
         d.showModal();
         var primero = d.querySelector('input:not([type=hidden]):not([readonly]), select, textarea');
         if (primero) primero.focus();
+      }
+      if (d && e.detail.target.querySelector('.aviso.error')) {
+        var erroneo = d.querySelector('[aria-invalid=true]');
+        if (erroneo) erroneo.focus({ preventScroll: true });
+        d.scrollTop = 0;
       }
     }
   });
@@ -295,8 +299,12 @@
     var destino = e.detail.target;
     if (!destino || destino.id !== 'cuerpo') return;
     var a = document.activeElement;
-    destino._enfoque = (a && a.name && destino.contains(a) && enviado[a.name] !== undefined && a.value !== enviado[a.name])
-      ? { name: a.name, valor: a.value, ini: a.selectionStart, fin: a.selectionEnd } : null;
+    // se anota siempre el campo que tiene el foco; su texto solo se repone si se ha seguido escribiendo desde que se envió
+    destino._enfoque = (a && a.name && destino.contains(a)) ? {
+      name: a.name, valor: a.value, ini: a.selectionStart, fin: a.selectionEnd,
+      tecleado: a.type !== 'checkbox' && a.type !== 'radio' && enviado[a.name] !== undefined && a.value !== enviado[a.name],
+      entero: a.selectionStart === 0 && a.selectionEnd === (a.value || '').length
+    } : null;
     // el desplazamiento del diálogo tampoco se pierde
     destino._scroll = document.getElementById('modal') ? document.getElementById('modal').scrollTop : 0;
   });
@@ -314,9 +322,12 @@
     if (!f) return;
     var nuevo = document.querySelector('#cuerpo [name="' + f.name + '"]');
     if (!nuevo) return;
-    nuevo.value = f.valor;
+    if (f.tecleado) nuevo.value = f.valor;
     nuevo.focus();
-    try { nuevo.setSelectionRange(f.ini, f.fin); } catch (err) { /* campos sin selección (select, checkbox) */ }
+    try {
+      if (f.entero && !f.tecleado) nuevo.select();  // se llegó con el tabulador: el campo sigue seleccionado entero
+      else nuevo.setSelectionRange(f.ini, f.fin);
+    } catch (err) { /* campos sin selección (select, checkbox) */ }
   });
   // ── Buscador de cuentas y terceros ──────────────────────────────────────────────────────────────────
   // Los campos con lista «dl-cuentas…» o «dl-terceros» sugieren mientras se escribe: buscan cada palabra tecleada dentro del número y de
@@ -409,7 +420,11 @@
     if (e.key === 'ArrowDown') { activa = Math.min(activa + 1, opciones.length - 1); pintarActiva(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { activa = Math.max(activa - 1, 0); pintarActiva(); e.preventDefault(); }
     else if (e.key === 'Enter' && activa >= 0) { e.preventDefault(); elegir(activa); }
-    else if (e.key === 'Escape') { cerrarPanel(); e.stopPropagation(); }
+    else if (e.key === 'Tab' && activa >= 0) {  // sin preventDefault: elige y el foco pasa al campo siguiente
+      var escrito = campo.value.trim(), exacta = opciones.map(function (o) { return o.valor; }).indexOf(escrito);
+      elegir(exacta >= 0 ? exacta : activa);
+    }
+    else if (e.key === 'Escape') { cerrarPanel(); e.preventDefault(); e.stopPropagation(); }
   }, true);
   document.addEventListener('focusout', function (e) { if (e.target === campo) cerrarPanel(); });
   document.addEventListener('htmx:beforeSwap', cerrarPanel);

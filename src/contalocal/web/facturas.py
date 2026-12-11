@@ -555,24 +555,32 @@ class ListadoFacturas(Listado):
     importa_excel = True  # botón «Importar Excel» (facturas conciliadas con su pago o cobro, de Verifactu)
 
     # ---- importación del Excel de conciliación
-    def importar_vista(self, ctx, nombre_fichero: str, contenido: bytes) -> dict:
+    def importar_vista(self, ctx, nombre_fichero: str, contenido: bytes, puesto: dict | None = None) -> dict:
+        """`puesto`: lo que se envió al confirmar, para volver a enseñarlo si la importación no se pudo hacer."""
         planes = svc_importar.planificar(ctx.sesion, ctx.ejercicio, self.sentido, svc_importar.leer_excel(contenido))
         nuevos = {}
         for p in planes:
             if p.importable and p.crear_tercero:
                 nuevos.setdefault(svc_importar.clave_de_tercero(p.fila), p)
+        elegidas = {k[len("gasto_"):]: v.strip() for k, v in (puesto or {}).items() if k.startswith("gasto_") and v.strip()}
         return dict(
-            planes=planes, nuevos=list(nuevos.items()), nombre_fichero=nombre_fichero, sentido=self.sentido, cuentas=cuentas_para_listas(ctx),
+            elegidas=elegidas, inexistentes=self._cuentas_inexistentes(ctx, elegidas), planes=planes, nuevos=list(nuevos.items()), nombre_fichero=nombre_fichero, sentido=self.sentido, cuentas=cuentas_para_listas(ctx),
             defecto_gasto=svc_importar._gasto_por_defecto(ctx.sesion, ctx.empresa.id, self.sentido), importables=sum(1 for p in planes if p.importable),
             duplicadas=sum(1 for p in planes if p.estado == "duplicada"), con_errores=sum(1 for p in planes if p.estado == "nueva" and p.errores),
         )
 
+    def _cuentas_inexistentes(self, ctx, gastos: dict[str, str]) -> set[str]:
+        existentes = set(ctx.sesion.scalars(select(Cuenta.codigo).where(Cuenta.empresa_id == ctx.empresa.id, Cuenta.codigo.in_(gastos.values()))))
+        return set(gastos.values()) - existentes
+
     def importar_confirmar(self, ctx, contenido: bytes, formulario: dict, nombre_fichero: str) -> dict:
         planes = svc_importar.planificar(ctx.sesion, ctx.ejercicio, self.sentido, svc_importar.leer_excel(contenido))
         gastos = {k[len("gasto_"):]: v.strip() for k, v in formulario.items() if k.startswith("gasto_") and v.strip()}
-        for clave, cuenta in gastos.items():
-            if ctx.sesion.scalar(select(Cuenta.id).where(Cuenta.empresa_id == ctx.empresa.id, Cuenta.codigo == cuenta)) is None:
-                raise ErrorContable(f"La subcuenta {cuenta} no existe en el plan de cuentas")
+        malas = sorted(self._cuentas_inexistentes(ctx, gastos))
+        if malas:
+            varias = len(malas) > 1
+            raise ErrorContable(f"No se ha importado nada: {'las subcuentas' if varias else 'la subcuenta'} {', '.join(malas)} no {'existen' if varias else 'existe'} en el plan de cuentas. "
+                                f"Elija {'otras' if varias else 'otra'} o {'créelas' if varias else 'créela'} antes en Datos → Cuentas.")
         resultado = svc_importar.importar(ctx.sesion, ctx.config.almacen_de_adjuntos(), ctx.ejercicio, self.sentido, planes, cuentas_de_gasto=gastos, origen=f"Excel «{nombre_fichero}»")
         return dict(resultado=resultado, sentido=self.sentido, no_importadas=[p for p in planes if not p.importable])
 

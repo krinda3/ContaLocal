@@ -2,6 +2,7 @@
 {% set tercero = 'proveedor' if sentido == 'R' else 'cliente' %}
 <form class="formulario importacion" hx-post="{{ base }}/importar" hx-target="#modal-contenido" hx-swap="innerHTML">
   <h2 id="modal-titulo">Importar desde «{{ nombre_fichero }}»</h2>
+  {% for er in errores | default([]) %}<div class="aviso error" role="alert">{{ er }}</div>{% endfor %}
   <input type="hidden" name="paso" value="confirmar">
   <input type="hidden" name="token" value="{{ token }}">
   <datalist id="dl-cuentas">{% for codigo, nombre in cuentas %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}</datalist>
@@ -13,12 +14,12 @@
 
   {% if nuevos %}
   <section class="bloque">
-    <h3>{{ tercero | capitalize }}s nuevos</h3>
+    <h3>{{ 'Proveedores' if sentido == 'R' else 'Clientes' }} nuevos</h3>
     <p class="suave">No existen en la empresa. Se crean con su subcuenta contable; elija la subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }} que se usará en sus facturas.</p>
     <table class="lineas">
       <thead><tr><th>Nombre</th><th>NIF</th><th>Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }}</th></tr></thead>
       <tbody>{% for clave, p in nuevos %}
-        <tr><td>{{ p.fila.nombre }}</td><td>{{ p.fila.nif }}</td><td><input type="text" name="gasto_{{ clave }}" value="{{ defecto_gasto }}" list="dl-cuentas" autocomplete="off" aria-label="Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }} de {{ p.fila.nombre }}"></td></tr>
+        <tr><td>{{ p.fila.nombre }}</td><td>{{ p.fila.nif }}</td><td>{% set valor = elegidas.get(clave, defecto_gasto) %}<input type="text" name="gasto_{{ clave }}" value="{{ valor }}" list="dl-cuentas" autocomplete="off" aria-label="Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }} de {{ p.fila.nombre }}" {% if valor in inexistentes %}aria-invalid="true"{% endif %}>{% if valor in inexistentes %}<br><small class="error-texto">La subcuenta {{ valor }} no existe</small>{% endif %}</td></tr>
       {% endfor %}</tbody>
     </table>
   </section>

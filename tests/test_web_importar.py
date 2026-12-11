@@ -93,6 +93,19 @@ def test_vista_previa_e_importacion(cliente):
     assert "Importar 0 facturas" in otra.text and otra.text.count("<strong>Ya existe</strong>") == 2 and "disabled" in otra.text
 
 
+def test_una_subcuenta_que_no_existe_no_pierde_la_vista_previa(cliente):
+    vista = cliente.post(f"{BASE}/importar", files={"fichero": ("c.xlsx", _filas(), "application/vnd.ms-excel")})
+    token = re.search(r'name="token" value="([^"]+)"', vista.text).group(1)
+    for _ in range(2):  # se puede insistir: la vista previa no caduca por un error
+        r = cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token, "gasto_A99999999": "62200000"})
+        assert "No se ha importado nada" in r.text and "La subcuenta 62200000 no existe" in r.text and "Importar 2 facturas" in r.text
+        assert 'value="62200000"' in r.text and 'aria-invalid="true"' in r.text and token in r.text
+    s = cliente.app.state.config.sesion("prueba")
+    assert s.scalar(select(Factura.id)) is None
+    s.close()
+    assert "Importación terminada" in cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token, "gasto_A99999999": "62800000"}).text
+
+
 def test_errores_del_fichero(cliente):
     assert "Elija el fichero" in cliente.post(f"{BASE}/importar", data={}).text
     mal = cliente.post(f"{BASE}/importar", files={"fichero": ("x.xlsx", b"no es un excel", "application/vnd.ms-excel")})

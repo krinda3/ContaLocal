@@ -392,11 +392,18 @@ def crear_app(config: Configuracion | None = None) -> FastAPI:
                 guardado = pendientes.pop(token, None)
                 if guardado is None or guardado[0] != (ctx.slug, ctx.ejercicio.anio, listado.nombre):
                     raise ErrorContable("La vista previa ha caducado: vuelva a elegir el fichero")
+                puesto = {k: str(v) for k, v in formulario_http.items()}
                 try:
-                    datos = listado.importar_confirmar(ctx, guardado[1], {k: str(v) for k, v in formulario_http.items()}, guardado[2])
+                    datos = listado.importar_confirmar(ctx, guardado[1], puesto, guardado[2])
                     ctx.sesion.commit()
+                except ErrorContable as e:  # no se pierde la vista previa: se vuelve a enseñar con lo que se había elegido y el motivo
+                    ctx.sesion.rollback()
+                    pendientes[token] = guardado
+                    datos = listado.importar_vista(ctx, guardado[2], guardado[1], puesto)
+                    return render(request, "_importar_vista.html", ctx=ctx, listado=listado, token=token, errores=[str(e)], **datos)
                 except Exception:
                     ctx.sesion.rollback()
+                    pendientes[token] = guardado
                     raise
                 respuesta = render(request, "_importar_resultado.html", ctx=ctx, listado=listado, **datos)
                 respuesta.headers["HX-Trigger"] = json.dumps(mensaje("ok", f"{len(datos['resultado'].importadas)} facturas importadas", refrescar=True))
