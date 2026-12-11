@@ -110,3 +110,23 @@ def test_errores_del_fichero(cliente):
     assert "Elija el fichero" in cliente.post(f"{BASE}/importar", data={}).text
     mal = cliente.post(f"{BASE}/importar", files={"fichero": ("x.xlsx", b"no es un excel", "application/vnd.ms-excel")})
     assert "No se puede abrir el Excel" in mal.text and 'type="file"' in mal.text
+
+
+@pytest.mark.parametrize("puesta, esperada", [("", "41000002"), ("400", "40000001"), ("41000050", "41000050")])
+def test_se_elige_la_cuenta_del_proveedor_nuevo(cliente, puesta, esperada):
+    vista = cliente.post(f"{BASE}/importar", files={"fichero": ("c.xlsx", _filas(), "application/vnd.ms-excel")})
+    assert 'name="cuenta_A99999999"' in vista.text
+    token = re.search(r'name="token" value="([^"]+)"', vista.text).group(1)
+    r = cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token, "cuenta_A99999999": puesta, "gasto_A99999999": "62900000"})
+    assert "Importación terminada" in r.text and f"NUEVO SA ({esperada})" in r.text
+
+
+@pytest.mark.parametrize("puesta, motivo", [("4100", "no vale"), ("43000001", "empieza por 40 o 41"), ("abc", "no vale")])
+def test_una_cuenta_de_proveedor_mal_puesta_no_importa_nada(cliente, puesta, motivo):
+    vista = cliente.post(f"{BASE}/importar", files={"fichero": ("c.xlsx", _filas(), "application/vnd.ms-excel")})
+    token = re.search(r'name="token" value="([^"]+)"', vista.text).group(1)
+    r = cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token, "cuenta_A99999999": puesta, "gasto_A99999999": "62900000"})
+    assert "No se ha importado nada" in r.text and motivo in r.text and f'value="{puesta}"' in r.text and "Importar 2 facturas" in r.text
+    s = cliente.app.state.config.sesion("prueba")
+    assert s.scalar(select(Factura.id)) is None
+    s.close()

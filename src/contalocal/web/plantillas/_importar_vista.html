@@ -15,11 +15,12 @@
   {% if nuevos %}
   <section class="bloque">
     <h3>{{ 'Proveedores' if sentido == 'R' else 'Clientes' }} nuevos</h3>
-    <p class="suave">No existen en la empresa. Se crean con su subcuenta contable; elija la subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }} que se usará en sus facturas.</p>
+    <p class="suave">No existen en la empresa. Se crean con su subcuenta contable; puede elegirla y también la de {{ 'gasto' if sentido == 'R' else 'ingreso' }} que se usará en sus facturas.
+      En la del {{ tercero }}: vacía, la siguiente libre del grupo {{ grupo_de_nuevos }}; 3 cifras ({{ '400, 410' if sentido == 'R' else '430, 440' }}), la siguiente libre de ese grupo; o la subcuenta completa, que se crea si no existe.</p>
     <table class="lineas">
-      <thead><tr><th>Nombre</th><th>NIF</th><th>Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }}</th></tr></thead>
+      <thead><tr><th>Nombre</th><th>NIF</th><th>Cuenta del {{ tercero }}</th><th>Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }}</th></tr></thead>
       <tbody>{% for clave, p in nuevos %}
-        <tr><td>{{ p.fila.nombre }}</td><td>{{ p.fila.nif }}</td><td>{% set valor = elegidas.get(clave, defecto_gasto) %}<input type="text" name="gasto_{{ clave }}" value="{{ valor }}" list="dl-cuentas" autocomplete="off" aria-label="Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }} de {{ p.fila.nombre }}" {% if valor in inexistentes %}aria-invalid="true"{% endif %}>{% if valor in inexistentes %}<br><small class="error-texto">La subcuenta {{ valor }} no existe</small>{% endif %}</td></tr>
+        <tr><td>{{ p.fila.nombre }}</td><td>{{ p.fila.nif }}</td><td><input type="text" name="cuenta_{{ clave }}" value="{{ cuentas_elegidas.get(clave, '') }}" placeholder="Automática ({{ grupo_de_nuevos }}…)" inputmode="numeric" autocomplete="off" aria-label="Cuenta de {{ p.fila.nombre }}" {% if clave in cuentas_mal %}aria-invalid="true"{% endif %}>{% if clave in cuentas_mal %}<br><small class="error-texto">{{ cuentas_mal[clave] }}</small>{% endif %}</td><td>{% set valor = elegidas.get(clave, defecto_gasto) %}<input type="text" name="gasto_{{ clave }}" value="{{ valor }}" list="dl-cuentas" autocomplete="off" aria-label="Subcuenta de {{ 'gasto' if sentido == 'R' else 'ingreso' }} de {{ p.fila.nombre }}" {% if valor in inexistentes %}aria-invalid="true"{% endif %}>{% if valor in inexistentes %}<br><small class="error-texto">La subcuenta {{ valor }} no existe</small>{% endif %}</td></tr>
       {% endfor %}</tbody>
     </table>
   </section>

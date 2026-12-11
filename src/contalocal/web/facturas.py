@@ -563,7 +563,10 @@ class ListadoFacturas(Listado):
             if p.importable and p.crear_tercero:
                 nuevos.setdefault(svc_importar.clave_de_tercero(p.fila), p)
         elegidas = {k[len("gasto_"):]: v.strip() for k, v in (puesto or {}).items() if k.startswith("gasto_") and v.strip()}
+        cuentas_elegidas = {k[len("cuenta_"):]: v.strip() for k, v in (puesto or {}).items() if k.startswith("cuenta_") and v.strip()}
         return dict(
+            cuentas_elegidas=cuentas_elegidas, cuentas_mal=svc_importar.problemas_de_cuentas(ctx.sesion, ctx.empresa.id, self.sentido, cuentas_elegidas),
+            grupo_de_nuevos=svc_importar._grupo_de_terceros(ctx.sesion, ctx.empresa.id, "P" if self.sentido == "R" else "C"),
             elegidas=elegidas, inexistentes=self._cuentas_inexistentes(ctx, elegidas), planes=planes, nuevos=list(nuevos.items()), nombre_fichero=nombre_fichero, sentido=self.sentido, cuentas=cuentas_para_listas(ctx),
             defecto_gasto=svc_importar._gasto_por_defecto(ctx.sesion, ctx.empresa.id, self.sentido), importables=sum(1 for p in planes if p.importable),
             duplicadas=sum(1 for p in planes if p.estado == "duplicada"), con_errores=sum(1 for p in planes if p.estado == "nueva" and p.errores),
@@ -576,12 +579,16 @@ class ListadoFacturas(Listado):
     def importar_confirmar(self, ctx, contenido: bytes, formulario: dict, nombre_fichero: str) -> dict:
         planes = svc_importar.planificar(ctx.sesion, ctx.ejercicio, self.sentido, svc_importar.leer_excel(contenido))
         gastos = {k[len("gasto_"):]: v.strip() for k, v in formulario.items() if k.startswith("gasto_") and v.strip()}
+        propias = {k[len("cuenta_"):]: v.strip() for k, v in formulario.items() if k.startswith("cuenta_") and v.strip()}
+        mal = svc_importar.problemas_de_cuentas(ctx.sesion, ctx.empresa.id, self.sentido, propias)
+        if mal:
+            raise ErrorContable("No se ha importado nada. " + ". ".join(mal.values()) + ".")
         malas = sorted(self._cuentas_inexistentes(ctx, gastos))
         if malas:
             varias = len(malas) > 1
             raise ErrorContable(f"No se ha importado nada: {'las subcuentas' if varias else 'la subcuenta'} {', '.join(malas)} no {'existen' if varias else 'existe'} en el plan de cuentas. "
                                 f"Elija {'otras' if varias else 'otra'} o {'créelas' if varias else 'créela'} antes en Datos → Cuentas.")
-        resultado = svc_importar.importar(ctx.sesion, ctx.config.almacen_de_adjuntos(), ctx.ejercicio, self.sentido, planes, cuentas_de_gasto=gastos, origen=f"Excel «{nombre_fichero}»")
+        resultado = svc_importar.importar(ctx.sesion, ctx.config.almacen_de_adjuntos(), ctx.ejercicio, self.sentido, planes, cuentas_de_gasto=gastos, cuentas_de_tercero=propias, origen=f"Excel «{nombre_fichero}»")
         return dict(resultado=resultado, sentido=self.sentido, no_importadas=[p for p in planes if not p.importable])
 
     def filas(self, ctx, params):

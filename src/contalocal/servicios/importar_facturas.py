@@ -302,6 +302,30 @@ def _retencion(sesion: Session, empresa_id: int, sentido: str, p: PlanFila) -> N
     p.avisos.append(f"Retención de IRPF de {p.retencion} € a la subcuenta {p.cuenta_irpf.codigo}")
 
 
+# con qué puede empezar la cuenta de un tercero (la 523 son los proveedores de inmovilizado)
+PREFIJOS_DE_TERCERO = {"P": ("40", "41", "523"), "C": ("43", "44")}
+
+
+def problemas_de_cuentas(sesion: Session, empresa_id: int, sentido: str, pedidas: dict[str, str]) -> dict[str, str]:
+    """Lo que está mal en las cuentas pedidas para los terceros nuevos: `{clave de tercero: motivo}`.
+
+    Cada una puede ser un grupo de 3 cifras (se toma la siguiente libre) o una subcuenta completa, que se crea si no existe."""
+    clase = "P" if sentido == "R" else "C"
+    prefijos, quien = PREFIJOS_DE_TERCERO[clase], "proveedor" if clase == "P" else "cliente"
+    digitos = svc_cuentas.digitos_de(sesion, empresa_id)
+    problemas, usadas = {}, set()
+    for clave, codigo in pedidas.items():
+        if not codigo.isdigit() or len(codigo) not in (3, digitos):
+            problemas[clave] = f"«{codigo}» no vale: escriba 3 cifras (el grupo) o las {digitos} de la subcuenta"
+        elif not codigo.startswith(prefijos):
+            problemas[clave] = f"La cuenta de un {quien} empieza por {' o '.join(prefijos[:2])}, no {codigo}"
+        elif len(codigo) == digitos:
+            if codigo in usadas:
+                problemas[clave] = f"La cuenta {codigo} está puesta en dos {quien}es nuevos"
+            usadas.add(codigo)
+    return problemas
+
+
 def planificar(sesion: Session, ejercicio: Ejercicio, sentido: str, filas: list[FilaExcel]) -> list[PlanFila]:
     """Decide qué pasaría con cada fila sin grabar nada."""
     empresa_id = ejercicio.empresa_id
@@ -408,11 +432,13 @@ def planificar(sesion: Session, ejercicio: Ejercicio, sentido: str, filas: list[
 
 
 def importar(
-    sesion: Session, almacen, ejercicio: Ejercicio, sentido: str, planes: list[PlanFila], *, cuentas_de_gasto: dict[str, str] | None = None, origen: str = "Excel"
+    sesion: Session, almacen, ejercicio: Ejercicio, sentido: str, planes: list[PlanFila], *, cuentas_de_gasto: dict[str, str] | None = None,
+    cuentas_de_tercero: dict[str, str] | None = None, origen: str = "Excel"
 ) -> ResultadoImportacion:
     """Graba las filas importables. No hace commit: si algo falla lanza la excepción y quien llama debe hacer rollback (todo o nada).
 
     `cuentas_de_gasto`: para los terceros nuevos, `{NIF normalizado o nombre: subcuenta de gasto o ingreso}`.
+    `cuentas_de_tercero`: su propia cuenta, `{NIF normalizado o nombre: grupo de 3 cifras o subcuenta completa}`; sin ella, la siguiente libre del grupo habitual.
     """
     clase = "P" if sentido == "R" else "C"
     cuentas_de_gasto = cuentas_de_gasto or {}
@@ -420,6 +446,12 @@ def importar(
     por_orden = sorted((p for p in planes if p.importable), key=lambda p: (p.fila.fecha_contable or p.fila.fecha_factura, p.fila.fecha_factura, p.fila.fila))
     grupo = _grupo_de_terceros(sesion, ejercicio.empresa_id, clase)
     creados: dict[str, Tercero] = {}
+    pedidas = cuentas_de_tercero or {}
+    digitos = svc_cuentas.digitos_de(sesion, ejercicio.empresa_id)
+    for p in por_orden:  # primero las subcuentas elegidas que no existen, para que las automáticas no las ocupen
+        codigo = pedidas.get(clave_de_tercero(p.fila), "")
+        if p.tercero is None and len(codigo) == digitos and _id_de_cuenta(sesion, ejercicio.empresa_id, codigo) is None:
+            svc_cuentas.crear_cuenta(sesion, ejercicio.empresa_id, codigo, p.fila.nombre.strip().upper())
     for p in por_orden:
         f = p.fila
         tercero = p.tercero
@@ -429,7 +461,9 @@ def importar(
             if tercero is None:
                 elegida = sesion.get(Cuenta, f.cuenta_gasto_id).codigo if f.cuenta_gasto_id else None
                 gasto = cuentas_de_gasto.get(clave) or elegida or _gasto_por_defecto(sesion, ejercicio.empresa_id, sentido)
-                tercero = svc_cuentas.crear_tercero(sesion, ejercicio.empresa_id, clase, f.nombre.strip().upper(), nif=normalizar_nif(f.nif) or None, grupo_cuenta=grupo, cuenta_gasto=gasto)
+                pedida = pedidas.get(clave, "")
+                tercero = svc_cuentas.crear_tercero(sesion, ejercicio.empresa_id, clase, f.nombre.strip().upper(), nif=normalizar_nif(f.nif) or None,
+                                                    cuenta=pedida if len(pedida) == digitos else None, grupo_cuenta=pedida if len(pedida) == 3 else grupo, cuenta_gasto=gasto)
                 creados[clave] = tercero
                 res.terceros_nuevos.append(f"{tercero.nombre} ({sesion.get(Cuenta, tercero.cuenta_id).codigo})")
         contra = f.cuenta_gasto_id or tercero.cuenta_gasto_id or _id_de_cuenta(sesion, ejercicio.empresa_id, _gasto_por_defecto(sesion, ejercicio.empresa_id, sentido))
