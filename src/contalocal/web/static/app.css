@@ -367,9 +367,10 @@ a.opcion.actual { border-color: var(--pistacho); }
 dialog #modal-titulo { cursor: move; user-select: none; position: sticky; top: -1.2rem; z-index: 5; background: var(--bg-panel); margin: -1.2rem -1.4rem .8rem; padding: 1.1rem 1.4rem .6rem; }
 dialog.movida::backdrop { background: rgba(0, 0, 0, .2); }
 .pestanas-form { display: grid; grid-template-columns: repeat(var(--columnas), minmax(0, 1fr)); gap: .35rem; margin: .8rem 0 .6rem; }
-.pestanas-form button { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: .4rem .5rem; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: .82rem; line-height: 1.2; }
+.pestanas-form button { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: .4rem .5rem; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 1.23rem; line-height: 1.2; }
 .pestanas-form button:hover { border-color: var(--pistacho); color: var(--text-primary); }
 .pestanas-form button[aria-selected="true"] { color: var(--text-primary); border: 2px solid var(--pistacho); background: var(--pistacho-muted); font-weight: 600; }
+form.ficha.con-pestanas { max-width: 76rem; }  /* con el texto grande, las pestañas necesitan más ancho */
 @media (max-width: 700px) { .pestanas-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .paneles-form { display: grid; align-items: start; }
 .paneles-form > section { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
