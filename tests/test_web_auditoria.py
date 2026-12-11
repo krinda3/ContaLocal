@@ -26,6 +26,7 @@ BASE = "/e/prueba/2026/auditoria"
 def a_principios_de_ano(monkeypatch):
     """Los plazos de los modelos dependen del reloj (su vigilancia se prueba en test_vigilancia.py): aquí, un día sin plazos a la vista (5 de enero de 2021, antes de todos los ejercicios que usan estas pruebas)."""
     monkeypatch.setattr("contalocal.servicios.vigilancia.hoy", lambda: date(2021, 1, 5))
+    monkeypatch.setattr("contalocal.servicios.normativa.hallazgos_de_normativa", lambda *a, **k: [])  # también depende del reloj (ventanas anuales): se prueba aparte
 
 
 @pytest.fixture
