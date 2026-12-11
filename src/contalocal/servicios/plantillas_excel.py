@@ -27,6 +27,8 @@ RECIBIDAS = [
     ("MontoIVA2", "Cuota del segundo tipo (opcional)", False, "#,##0.00"),
     ("IVA3", "Tercer tipo de IVA (opcional)", False, "0.00"),
     ("MontoIVA3", "Cuota del tercer tipo (opcional)", False, "#,##0.00"),
+    ("IRPF", "Porcentaje de retención de IRPF (15, 19, 7…), si la factura la lleva (opcional). La retención NO se pone como un IVA en negativo", False, "0.00"),
+    ("CuotaIRPF", "Importe retenido, en positivo. Con retención, MontoTotal es lo que se paga, ya descontada (opcional)", False, "#,##0.00"),
 ]
 EMITIDAS = [
     ("N Factura", "Número de la factura emitida", True, None),

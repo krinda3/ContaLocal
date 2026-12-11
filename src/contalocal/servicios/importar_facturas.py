@@ -11,6 +11,8 @@ Reglas:
 - El tercero se busca por NIF (sin espacios ni guiones) y, si no, por nombre; si no existe, se crea con su subcuenta y la de gasto o ingreso elegida.
 - Una factura con el mismo tercero y el mismo número que otra ya grabada, o repetida en el propio Excel, es **duplicada** y no se importa.
 - Lo que el total tiene de más sobre «base + IVA» (suplidos, tasas, importes exentos) se añade como línea de IVA al 0 %; de menos, es un error.
+- La **retención de IRPF** (columnas `IRPF` y `CuotaIRPF`, sólo en recibidas) se graba como en el formulario: un ajuste en negativo a la 4751, que resta del total, y su propio vencimiento a favor de
+  Hacienda. El total del Excel es lo que se paga, ya descontada la retención.
 - Si hay fecha de pago, se crea un único vencimiento a esa fecha y un movimiento del banco de la subcuenta indicada que lo salda.
 """
 from __future__ import annotations
@@ -19,7 +21,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from io import BytesIO
 from pathlib import Path
 
@@ -27,7 +29,7 @@ from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from contalocal.db.modelos import Banco, Cuenta, Ejercicio, Factura, FacturaIva, TipoIva, Tercero
+from contalocal.db.modelos import Banco, Cuenta, Ejercicio, Factura, FacturaAjuste, FacturaIva, TipoIva, Tercero
 from contalocal.db.tipos import dinero
 from contalocal.domain.errores import ErrorContable
 from contalocal.servicios import adjuntos as svc_adjuntos
@@ -46,6 +48,7 @@ ALIAS = {
     "fechafactura": "fecha_factura", "fecha": "fecha_factura", "numfactura": "numero", "numerofactura": "numero", "nfactura": "numero",
     "baseimponible": "base", "base": "base", "iva": "pct1", "montoiva": "cuota1", "cuotaiva": "cuota1", "montototal": "total", "total": "total", "rutacompleta": "ruta",
     "fechacontable": "fecha_contable", "iva2": "pct2", "montoiva2": "cuota2", "iva3": "pct3", "montoiva3": "cuota3",
+    "irpf": "pct_irpf", "cuotairpf": "cuota_irpf", "montoirpf": "cuota_irpf",
     "fechapago": "fecha_pago", "fechacobro": "fecha_pago", "conceptopago": "concepto", "conceptocobro": "concepto",
     "subcuentadepago": "subcuenta", "subcuentadecobro": "subcuenta", "subcuentadepagocobro": "subcuenta", "subcuenta": "subcuenta", "descsubcuenta": "desc_subcuenta",
 }
@@ -62,6 +65,8 @@ class FilaExcel:
     numero: str = ""
     lineas: list[tuple[Decimal, Decimal, Decimal]] = field(default_factory=list)  # (base, % IVA, cuota)
     total: Decimal | None = None
+    pct_irpf: Decimal | None = None  # retención de IRPF: el porcentaje, el importe o los dos
+    cuota_irpf: Decimal | None = None
     ruta: str | None = ""  # None si el Excel no tiene columna de PDF (el de facturas emitidas)
     fecha_pago: date | None = None
     concepto: str = ""
@@ -84,6 +89,8 @@ class PlanFila:
     crear_tercero: bool = False
     lineas: list[FacturaIva] = field(default_factory=list)  # ya con sus cuentas; se convierten al grabar
     banco: Banco | None = None
+    retencion: Decimal = CERO  # IRPF retenido, con el signo de la factura
+    cuenta_irpf: Cuenta | None = None
     errores: list[str] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
     detalle: str = ""  # qué la hace duplicada
@@ -119,7 +126,7 @@ def _numero(valor) -> Decimal | None:
         return None
     if isinstance(valor, (int, float, Decimal)):
         return dinero(valor if not isinstance(valor, float) else round(valor, 4))
-    texto = str(valor).strip().replace("€", "").replace(" ", "")
+    texto = str(valor).strip().replace("€", "").replace("%", "").replace(" ", "")
     if "," in texto and "." in texto:
         texto = texto.replace(".", "").replace(",", ".")
     else:
@@ -190,6 +197,7 @@ def leer_excel(contenido: bytes) -> list[FilaExcel]:
                 pct, cuota = _numero(celda(r, f"pct{n_linea}")), _numero(celda(r, f"cuota{n_linea}"))
                 if cuota is not None and cuota != 0 and pct:
                     f.lineas.append(((cuota * 100 / pct).quantize(Decimal("0.01")), pct, cuota))
+            f.pct_irpf, f.cuota_irpf = _numero(celda(r, "pct_irpf")), _numero(celda(r, "cuota_irpf"))
         except ValueError as ex:
             f.problemas.append(str(ex))
         resultado.append(f)
@@ -264,6 +272,36 @@ def _cuenta_de_iva(sesion: Session, empresa_id: int, sentido: str, pct: Decimal)
     return sesion.scalars(select(Cuenta).where(Cuenta.empresa_id == empresa_id, Cuenta.codigo == svc_cuentas.cuenta_estandar(CUENTA_IVA_POR_DEFECTO[sentido], svc_cuentas.digitos_de(sesion, empresa_id)))).first()
 
 
+def _cuenta_de_irpf(sesion: Session, empresa_id: int, tercero: Tercero | None) -> Cuenta | None:
+    """La subcuenta de retenciones: la de la ficha del proveedor; si no, la 4751 de siempre o la primera 4751 que haya en el plan."""
+    if tercero is not None and tercero.cuenta_irpf_id:
+        return sesion.get(Cuenta, tercero.cuenta_irpf_id)
+    digitos = svc_cuentas.digitos_de(sesion, empresa_id)
+    subcuentas = select(Cuenta).where(Cuenta.empresa_id == empresa_id, Cuenta.codigo.startswith("4751"), func.length(Cuenta.codigo) == digitos)
+    return sesion.scalars(subcuentas.where(Cuenta.codigo == "4751".ljust(digitos, "0"))).first() or sesion.scalars(subcuentas.order_by(Cuenta.codigo)).first()
+
+
+def _retencion(sesion: Session, empresa_id: int, sentido: str, p: PlanFila) -> None:
+    """Deja en el plan la retención de IRPF de la fila y la cuenta a la que va."""
+    f = p.fila
+    if not f.pct_irpf and not f.cuota_irpf:
+        return
+    if sentido != "R":
+        p.errores.append("El IRPF sólo se importa en las facturas recibidas: grabe esta a mano")
+        return
+    base = sum((linea.base for linea in p.lineas), CERO)
+    calculada = (abs(base) * abs(f.pct_irpf) / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if f.pct_irpf else None
+    importe = abs(f.cuota_irpf) if f.cuota_irpf else calculada
+    if calculada is not None and abs(importe - calculada) > Decimal("0.02"):
+        p.avisos.append(f"La retención ({importe}) no es el {abs(f.pct_irpf)} % de la base ({calculada}): se usa el importe")
+    p.cuenta_irpf = _cuenta_de_irpf(sesion, empresa_id, p.tercero)
+    if p.cuenta_irpf is None:
+        p.errores.append("No hay subcuenta de retenciones (4751) en el plan: créela en Datos → Cuentas")
+        return
+    p.retencion = importe if base >= 0 else -importe
+    p.avisos.append(f"Retención de IRPF de {p.retencion} € a la subcuenta {p.cuenta_irpf.codigo}")
+
+
 def planificar(sesion: Session, ejercicio: Ejercicio, sentido: str, filas: list[FilaExcel]) -> list[PlanFila]:
     """Decide qué pasaría con cada fila sin grabar nada."""
     empresa_id = ejercicio.empresa_id
@@ -328,9 +366,16 @@ def planificar(sesion: Session, ejercicio: Ejercicio, sentido: str, filas: list[
             suma += base + cuota
         if not f.lineas:
             p.errores.append("La factura no trae base imponible")
+        _retencion(sesion, empresa_id, sentido, p)
+        if not p.retencion and any(c < 0 for _, _, c in f.lineas) and any(c > 0 for _, _, c in f.lineas):
+            p.avisos.append("Hay una cuota de IVA en negativo junto a otra en positivo: si es una retención de IRPF, póngala en las columnas IRPF y CuotaIRPF")
         if f.total is not None and f.lineas:
+            sin_descontar = p.retencion != 0 and abs(f.total - suma) <= Decimal("0.02")
+            suma -= p.retencion
             diferencia = f.total - suma
-            if abs(diferencia) <= Decimal("0.02") and diferencia != 0:  # redondeo de céntimos: se absorbe en la base
+            if sin_descontar:
+                p.errores.append(f"El total ({f.total}) no tiene descontado el IRPF: ponga lo que se paga ({suma})")
+            elif abs(diferencia) <= Decimal("0.02") and diferencia != 0:  # redondeo de céntimos: se absorbe en la base
                 b, pc, cu = f.lineas[0]
                 p.lineas[0].base = b + diferencia
                 p.avisos.append(f"Diferencia de {diferencia} € de redondeo ajustada en la base")
@@ -338,7 +383,7 @@ def planificar(sesion: Session, ejercicio: Ejercicio, sentido: str, filas: list[
                 p.lineas.append(FacturaIva(base=diferencia, pct_iva=CERO, cuota_iva=CERO))
                 p.avisos.append(f"El total supera a base + IVA en {diferencia} €: se añade como línea sin IVA (suplido, tasa o importe exento)")
             elif diferencia < 0:
-                p.errores.append(f"El total ({f.total}) es menor que base + IVA ({suma})")
+                p.errores.append(f"El total ({f.total}) es menor que base + IVA{' − IRPF' if p.retencion else ''} ({suma})")
         # --- pago o cobro
         if f.fecha_pago is not None or f.subcuenta:
             if f.fecha_pago is None:
@@ -394,13 +439,17 @@ def importar(
             sentido=sentido, fecha_contable=f.fecha_contable or f.fecha_factura, fecha_factura=f.fecha_factura, numero_factura=f.numero[:40], tercero_id=tercero.id,
             cuenta_tercero_id=tercero.cuenta_id, cuenta_contrapartida_id=contra, total=f.total, notas=f"Importada de {origen} (fila {f.fila})",
             ivas=[FacturaIva(base=l.base, pct_iva=l.pct_iva, cuota_iva=l.cuota_iva, cuenta_iva_id=l.cuenta_iva_id) for l in p.lineas],
+            ajustes=[FacturaAjuste(orden=1, cuenta_id=p.cuenta_irpf.id, importe=-p.retencion, contra="G")] if p.retencion else [],
         )
         try:
             grabar_factura(sesion, ejercicio, factura)
         except ErrorContable as ex:
             raise ErrorContable(f"Fila {f.fila}: {ex}") from None
         fecha_vto = f.fecha_pago or f.fecha_factura or factura.fecha_contable
-        vencimientos = definir_vencimientos(sesion, ejercicio, factura, [PlazoVencimiento(importe=factura.total, fecha=fecha_vto)])
+        plazos = [PlazoVencimiento(importe=factura.total, fecha=fecha_vto)]
+        if p.retencion:  # lo retenido se debe a Hacienda, no al proveedor
+            plazos.append(PlazoVencimiento(importe=p.retencion, fecha=factura.fecha_contable, cuenta=p.cuenta_irpf.codigo))
+        vencimientos = definir_vencimientos(sesion, ejercicio, factura, plazos)
         if p.banco is not None:
             signo = -1 if sentido == "R" else 1
             registrar_movimiento(sesion, ejercicio, p.banco, f.fecha_pago, [LineaPago(importe=signo * factura.total, vencimiento=vencimientos[0])], texto=f.concepto)

@@ -1087,6 +1087,8 @@ class FacturaTrimestre(Base):
     cuota_iva: Mapped[Decimal | None] = mapped_column(Dinero)
     total: Mapped[Decimal] = mapped_column(Dinero)
     iva_extra: Mapped[str] = mapped_column(String(120), default="")  # 2.º y 3.er tipo de IVA como «% cuota;% cuota»
+    irpf_pct: Mapped[Decimal | None] = mapped_column(Dinero)  # retención de IRPF que trae el Excel
+    irpf_cuota: Mapped[Decimal | None] = mapped_column(Dinero)
     ruta_pdf: Mapped[str] = mapped_column(String(500), default="")
     fecha_contable: Mapped[date | None] = mapped_column(Date)
     pago_fecha: Mapped[date | None] = mapped_column(Date)  # lo que Verifactu ya sabía del pago, sólo como referencia

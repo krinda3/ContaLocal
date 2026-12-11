@@ -13,6 +13,9 @@ from contalocal.domain.tesoreria import pendiente
 from contalocal.servicios.adjuntos import AlmacenAdjuntos
 from contalocal.servicios.importar_facturas import importar, leer_excel, normalizar_nif, planificar
 
+from contalocal.db.modelos import Apunte, FacturaTrimestre, Vencimiento
+from contalocal.servicios.trimestre import cargar_recibidas, fila_de
+
 D = Decimal
 CABECERA = ["Nombre archivo", "Empresa", "CIF", "Fecha factura", "Num. factura", "Base imponible", "% IVA", "Monto IVA", "Monto total", "Ruta completa", "Fecha Contable",
             "% IVA 2", "Monto IVA 2", "% IVA 3", "Monto IVA 3", "Fecha Pago", "Concepto Pago", "Subcuenta de Pago", "Desc. Subcuenta"]
@@ -170,3 +173,66 @@ def test_excel_de_facturas_emitidas_de_verifactu(entorno):
     assert sorted((ap.cuenta.codigo, ap.debe, ap.haber) for ap in asiento.apuntes) == [("43000001", D("1331.00"), D("0.00")), ("47700000", D("0.00"), D("231.00")), ("70500000", D("0.00"), D("1100.00"))]
     v = sesion.scalars(select(Vencimiento).where(Vencimiento.factura_id == f.id)).one()
     assert v.importe == D("1331.00") and pendiente(sesion, v) == D("1331.00")  # queda a cobrar
+
+
+# ---- retención de IRPF -------------------------------------------------------------------------------------------
+
+CON_IRPF = ["Empresa", "CIF", "FechaFactura", "NumFactura", "BaseImponible", "IVA", "MontoIVA", "MontoTotal", "IRPF", "CuotaIRPF", "FechaContable"]
+
+
+def excel_irpf(*filas) -> bytes:
+    libro = Workbook()
+    libro.active.append(CON_IRPF)
+    for f in filas:
+        libro.active.append(f)
+    sal = BytesIO()
+    libro.save(sal)
+    return sal.getvalue()
+
+
+def fila_irpf(numero, total, pct=None, cuota=None):
+    return ["PROVEEDOR UNO SL", "B13521992", "21/07/2026", numero, 60, 21, 12.6, total, pct, cuota, "30/09/2026"]
+
+
+def _con_4751(entorno, codigo="47510000"):
+    sesion, ej = entorno[0], entorno[1]
+    sesion.add(Cuenta(empresa_id=ej.empresa_id, codigo=codigo, nombre="HP ACREEDORA POR RETENCIONES"))
+    sesion.flush()
+
+
+@pytest.mark.parametrize("pct, cuota", [(15, 9), (15, None), (None, 9), (15, -9)])
+def test_la_retencion_va_a_la_4751_con_su_vencimiento(entorno, pct, cuota):
+    sesion, ej, almacen, _, _ = entorno
+    _con_4751(entorno)
+    (plan,) = planificar(sesion, ej, "R", leer_excel(excel_irpf(fila_irpf("P-1", 63.6, pct, cuota))))
+    assert not plan.errores and plan.retencion == D("9.00") and len(plan.lineas) == 1 and any("Retención de IRPF" in a for a in plan.avisos)
+    importar(sesion, almacen, ej, "R", [plan])
+    f = sesion.scalars(select(Factura)).one()
+    assert f.total == D("63.60") and [(a.cuenta.codigo, a.importe, a.contra) for a in f.ajustes] == [("47510000", D("-9.00"), "G")]
+    apuntes = {a.cuenta.codigo: a.debe - a.haber for a in sesion.scalars(select(Apunte))}
+    assert apuntes == {"62800000": D("60.00"), "47200000": D("12.60"), "41000001": D("-63.60"), "47510000": D("-9.00")}
+    vencimientos = sesion.scalars(select(Vencimiento).order_by(Vencimiento.id)).all()
+    assert [(v.importe, v.cuenta.codigo if v.cuenta else None) for v in vencimientos] == [(D("-63.60"), None), (D("-9.00"), "47510000")]
+
+
+def test_errores_y_avisos_de_la_retencion(entorno):
+    sesion, ej = entorno[0], entorno[1]
+    (sin_cuenta,) = planificar(sesion, ej, "R", leer_excel(excel_irpf(fila_irpf("P-1", 63.6, 15, 9))))
+    assert any("No hay subcuenta de retenciones" in e for e in sin_cuenta.errores)
+    _con_4751(entorno, "47510001")  # si no está la 4751 «redonda», vale otra subcuenta de la 4751
+    bruto, descuadrada, otra = planificar(sesion, ej, "R", leer_excel(excel_irpf(fila_irpf("P-2", 72.6, 15, 9), fila_irpf("P-3", 60, 15, 9), fila_irpf("P-4", 62.6, 15, 10))))
+    assert any("no tiene descontado el IRPF" in e and "63.60" in e for e in bruto.errores)
+    assert any("menor que base + IVA − IRPF" in e for e in descuadrada.errores)
+    assert not otra.errores and otra.retencion == D("10.00") and otra.cuenta_irpf.codigo == "47510001" and any("no es el 15" in a for a in otra.avisos)
+    (emitida,) = planificar(sesion, ej, "E", leer_excel(excel_irpf(fila_irpf("P-5", 63.6, 15, 9))))
+    assert any("sólo se importa en las facturas recibidas" in e for e in emitida.errores)
+
+
+def test_el_irpf_pasa_por_la_lista_del_trimestre(entorno):
+    sesion, ej, almacen, _, _ = entorno
+    _con_4751(entorno)
+    cargar_recibidas(sesion, ej.empresa_id, "t.xlsx", excel_irpf(fila_irpf("P-1", 63.6, 15, 9)))
+    pendiente = sesion.scalars(select(FacturaTrimestre)).one()
+    assert (pendiente.irpf_pct, pendiente.irpf_cuota) == (D("15.00"), D("9.00"))
+    (plan,) = planificar(sesion, ej, "R", [fila_de(sesion, pendiente)])
+    assert not plan.errores and plan.retencion == D("9.00") and len(plan.lineas) == 1

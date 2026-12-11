@@ -51,6 +51,8 @@ Para cargar facturas sin depender de otro programa, descargue la plantilla en el
 
 **Recibidas:** Empresa (nombre del proveedor), CIF, FechaFactura, NumFactura, BaseImponible, IVA, MontoIVA, MontoTotal, y opcionalmente RutaCompleta (el PDF), FechaContable y los pares IVA2/MontoIVA2 e IVA3/MontoIVA3 si la factura tiene más de un tipo. Son **obligatorios** el nombre, la fecha y el total; ponga siempre el **número de factura**, porque con él se detectan las duplicadas.
 
+**Facturas recibidas con retención de IRPF:** ponga el porcentaje en la columna IRPF, el importe retenido (en positivo) en CuotaIRPF o los dos, y en MontoTotal lo que se paga, ya descontada la retención. Por ejemplo, base 60,00, IVA 21, MontoIVA 12,60, IRPF 15, CuotaIRPF 9,00 y MontoTotal 63,60. La retención se graba en la 4751 (o en la cuenta de IRPF de la ficha del proveedor) con su vencimiento a favor de Hacienda. No la ponga como un IVA en negativo. Si ya tiene una plantilla rellena, basta con añadir esas dos columnas al final.
+
 **Emitidas:** N Factura, Fecha Expedición, Emisor NIF, Cliente Nombre, Cliente NIF, Base Imponible, IVA, Cuota IVA, Total y Estado.
 
 > **Ojo:** las columnas se reconocen por su nombre, sin importar mayúsculas, tildes ni signos, pero deben existir. Si falta alguna obligatoria, el programa lo dice y no carga nada.

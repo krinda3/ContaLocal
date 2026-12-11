@@ -29,6 +29,7 @@ MARGEN_ANTES, MARGEN_DESPUES = 10, 60  # días de extracto que se miran antes de
 COLUMNAS = {
     "nombre": "empresa", "nif": "cif", "fecha_factura": "fechafactura", "numero_factura": "numfactura", "base": "baseimponible", "porcentaje_iva": "iva", "cuota_iva": "montoiva",
     "total": "montototal", "ruta_pdf": "rutacompleta", "fecha_contable": "fechacontable", "porcentaje_iva2": "iva2", "cuota_iva2": "montoiva2", "porcentaje_iva3": "iva3", "cuota_iva3": "montoiva3",
+    "porcentaje_irpf": "irpf", "cuota_irpf": "cuotairpf",
     "pago_fecha": "fechapago", "pago_concepto": "conceptopago", "pago_subcuenta": "subcuentadepago",
 }
 OBLIGATORIAS = ("nombre", "fecha_factura", "total")
@@ -194,7 +195,7 @@ def cargar_recibidas(sesion: Session, empresa_id: int, fichero: str, contenido: 
         extra = ";".join(f"{_dinero(d[f'porcentaje_iva{k}'])} {_dinero(d[f'cuota_iva{k}'])}" for k in (2, 3) if _dinero(d[f"porcentaje_iva{k}"]) is not None)
         sesion.add(FacturaTrimestre(
             empresa_id=empresa_id, sentido="R", clave=clave, fichero=fichero, nombre=_texto(d["nombre"]), nif=nif, fecha_factura=fecha, numero_factura=numero, base=_dinero(d["base"]),
-            porcentaje_iva=_dinero(d["porcentaje_iva"]), cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra=extra, ruta_pdf=_texto(d["ruta_pdf"]), fecha_contable=_fecha(d["fecha_contable"]),
+            porcentaje_iva=_dinero(d["porcentaje_iva"]), cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra=extra, irpf_pct=_dinero(d["porcentaje_irpf"]), irpf_cuota=_dinero(d["cuota_irpf"]), ruta_pdf=_texto(d["ruta_pdf"]), fecha_contable=_fecha(d["fecha_contable"]),
             pago_fecha=_fecha(d["pago_fecha"]), pago_concepto=_texto(d["pago_concepto"]), pago_subcuenta=_texto(d["pago_subcuenta"]),
         ))
         resultado.nuevas += 1
@@ -417,7 +418,7 @@ def fila_de(sesion: Session, f: FacturaTrimestre, linea: ExtractoLinea | None = 
             lineas.append(((cuota * 100 / pct).quantize(CERO), pct, cuota))
     proveedor = resolver_proveedor(sesion, f)
     propio = normalizar_nif(getattr(sesion.get(Empresa, f.empresa_id), "nif", ""))
-    fila = FilaExcel(fila=f.id, nombre=f.nombre, nif="" if normalizar_nif(f.nif) == propio else f.nif, fecha_factura=f.fecha_factura, fecha_contable=f.fecha_contable, numero=f.numero_factura, lineas=lineas, total=f.total, ruta=f.ruta_pdf,
+    fila = FilaExcel(fila=f.id, nombre=f.nombre, nif="" if normalizar_nif(f.nif) == propio else f.nif, fecha_factura=f.fecha_factura, fecha_contable=f.fecha_contable, numero=f.numero_factura, lineas=lineas, total=f.total, ruta=f.ruta_pdf, pct_irpf=f.irpf_pct, cuota_irpf=f.irpf_cuota,
                      tercero_id=proveedor.tercero.id if proveedor.tercero else None, cuenta_gasto_id=proveedor.cuenta_gasto_id)
     if banco is not None and banco.cuenta is not None and (linea is not None or fecha is not None):
         fila.fecha_pago, fila.subcuenta, fila.concepto = ((linea.fecha_valor or linea.fecha) if linea is not None else fecha), banco.cuenta.codigo, (linea.texto if linea is not None else "")
