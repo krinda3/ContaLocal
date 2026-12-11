@@ -1,0 +1,32 @@
+{% set base = "/e/" ~ ctx.slug ~ "/" ~ ctx.ejercicio.anio ~ "/" ~ listado.nombre %}
+<form class="formulario" hx-post="{{ base }}/accion/renumerar" hx-target="#modal-contenido" hx-swap="innerHTML">
+  <h2 id="modal-titulo">Renumerar por fecha · {{ listado.titulo | lower }}</h2>
+  {% for er in errores %}<div class="aviso error" role="alert">{{ er }}</div>{% endfor %}
+  <input type="hidden" name="confirmar" value="1">
+  <p class="suave">Ordena la columna <strong>Nº</strong> por fecha contable y renumera con ella los asientos y los vencimientos. <strong>No cambia el número de la factura</strong> del documento, ni importes ni fechas.</p>
+  {% if plan %}
+    {% if plan.fijas %}<div class="aviso info">{{ plan.fijas }} factura(s) de trimestres ya presentados conservan su número.</div>{% endif %}
+    {% if plan.cambios %}
+    <section class="bloque">
+      <h3>{{ plan.cambios | length }} de {{ plan.total }} factura(s) cambian de número</h3>
+      <div style="max-height: 18rem; overflow: auto">
+        <table class="lineas">
+          <thead><tr><th class="num">Nº ahora</th><th class="num">Nº nuevo</th><th>Fecha contable</th><th>Nº factura</th><th>{{ 'Proveedor' if listado.sentido == 'R' else 'Cliente' }}</th><th class="num">Total</th></tr></thead>
+          <tbody>
+            {% for c in plan.cambios %}
+            <tr><td class="num">{{ c.antes }}</td><td class="num"><strong>{{ c.despues }}</strong></td><td>{{ c.factura.fecha_contable | fmt('fecha') }}</td><td>{{ c.factura.numero_factura or '' }}</td>
+                <td>{{ c.factura.tercero.nombre if c.factura.tercero else '' }}</td><td class="num">{{ c.factura.total | fmt('dinero') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% else %}
+    <div class="aviso ok">Las {{ plan.total }} factura(s) ya están numeradas por fecha: no hay nada que cambiar.</div>
+    {% endif %}
+  {% endif %}
+  <div class="botones-formulario">
+    <button type="button" class="boton" data-cerrar-modal>{{ 'Cancelar' if plan and plan.cambios else 'Cerrar' }}</button>
+    {% if plan and plan.cambios %}<button type="submit" class="boton primario">Renumerar {{ plan.cambios | length }} factura(s)</button>{% endif %}
+  </div>
+</form>

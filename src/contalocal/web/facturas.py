@@ -26,6 +26,7 @@ from contalocal.servicios import categorias_gasto as svc_categorias
 from contalocal.servicios import correcciones as svc_correcciones
 from contalocal.servicios import adjuntos as svc_adjuntos
 from contalocal.servicios import importar_facturas as svc_importar
+from contalocal.servicios import renumerar as svc_renumerar
 from contalocal.servicios.bloqueo import exigir_factura_libre
 from contalocal.servicios.facturas import buscar_posible_duplicada, eliminar_factura, grabar_factura
 from contalocal.servicios.tesoreria import ORDEN_DE_BANCOS
@@ -556,10 +557,13 @@ class ListadoFacturas(Listado):
     importa_excel = True  # botón «Importar Excel» (facturas conciliadas con su pago o cobro, de Verifactu)
 
     acciones_con_seleccion = [("Cambiar cuenta de las marcadas…", "accion/cuenta")]
+    acciones_extra = [("Renumerar por fecha…", "accion/renumerar")]
     CONTRAPARTIDAS = {"R": ("6", "2", "3"), "E": ("7", "2")}  # con qué empieza una cuenta de gasto (o de ingreso)
 
     def accion(self, ctx, accion, items):
         """Cambiar la cuenta de gasto o de ingreso, el tercero, o las dos cosas, de las facturas marcadas: todas o ninguna."""
+        if accion == "renumerar":
+            return self._renumerar(ctx, items)
         if accion != "cuenta":
             raise ErrorContable("Acción desconocida")
         facturas = self._marcadas(ctx, items)
@@ -590,6 +594,18 @@ class ListadoFacturas(Listado):
             contexto.update(facturas=self._marcadas(ctx, items), errores=[f"No se ha cambiado nada. {ex}"])
             return "_factura_cuenta.html", contexto
         return None, dict(mensaje=f"{cambiadas} factura(s) cambiada(s)")
+
+    def _renumerar(self, ctx, items):
+        """Sin `items` enseña qué número cambiaría a cuál; al confirmar, renumera."""
+        try:
+            if items is None:
+                return "_renumerar.html", dict(plan=svc_renumerar.planificar_renumeracion(ctx.sesion, ctx.ejercicio, self.sentido), errores=[])
+            plan = svc_renumerar.renumerar(ctx.sesion, ctx.ejercicio, self.sentido)
+            ctx.sesion.commit()
+        except ErrorContable as ex:
+            ctx.sesion.rollback()
+            return "_renumerar.html", dict(plan=None, errores=[str(ex)])
+        return None, dict(mensaje=f"{len(plan.cambios)} factura(s) renumerada(s)")
 
     def _marcadas(self, ctx, items) -> list[Factura]:
         ids = [int(v) for k, v in (items or []) if k == "ids" and isinstance(v, str) and v.isdigit()]

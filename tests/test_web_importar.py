@@ -170,3 +170,25 @@ def test_guardar_la_ficha_con_la_casilla_pasa_las_facturas_a_la_cuenta_nueva(cli
     apuntes = {a.cuenta.codigo for m in s.scalars(select(Asiento)) for a in m.apuntes}
     assert "41000001" not in apuntes
     s.close()
+
+
+def test_renumerar_por_fecha_desde_el_listado(cliente):
+    vista = cliente.post(f"{BASE}/importar", files={"fichero": ("c.xlsx", _filas(), "application/vnd.ms-excel")})
+    token = re.search(r'name="token" value="([^"]+)"', vista.text).group(1)
+    cliente.post(f"{BASE}/importar", data={"paso": "confirmar", "token": token})  # N-1 (3/07) y A-1 (21/07): ya van por fecha
+    assert "Renumerar por fecha" in cliente.get(BASE).text
+    assert "no hay nada que cambiar" in cliente.get(f"{BASE}/accion/renumerar").text
+    s = cliente.app.state.config.sesion("prueba")
+    primera = s.scalar(select(Factura).where(Factura.numero_factura == "N-1"))
+    primera.numero = 7  # la desordenamos
+    for a in s.scalars(select(Asiento).where(Asiento.tipo == 2, Asiento.numero == 1)):
+        a.numero = 7
+    s.commit()
+    s.close()
+    previa = cliente.get(f"{BASE}/accion/renumerar").text
+    assert "cambian de número" in previa and "N-1" in previa
+    r = cliente.post(f"{BASE}/accion/renumerar", data={"confirmar": "1"})
+    assert "factura(s) renumerada(s)" in r.headers["HX-Trigger"]
+    s = cliente.app.state.config.sesion("prueba")
+    assert [f.numero_factura for f in s.scalars(select(Factura).order_by(Factura.numero))] == ["N-1", "A-1"]
+    s.close()

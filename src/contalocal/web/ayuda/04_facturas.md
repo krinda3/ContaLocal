@@ -66,3 +66,9 @@ Marque las facturas en el listado y pulse **«Cambiar cuenta de las marcadas…�
 Si lo que cambia es la **cuenta de un proveedor o cliente**, cámbiela en su ficha y marque **«Pasar sus facturas a las cuentas nuevas»**. Los asientos que hizo a mano contra la cuenta antigua no se mueven; si queda vacía, puede borrarla en el cuadro de cuentas.
 
 No se cambia nada en ejercicios cerrados, ni lo que alteraría un modelo ya presentado (347, 180 y 190 al cambiar de tercero; 111 y 115 al pasar un gasto con retención a la 621 o desde ella). El 303 no cambia nunca.
+
+## Renumerar por fecha
+
+Si ha grabado facturas con fecha anterior a otras ya grabadas, la columna **Nº** queda desordenada y el programa avisa. Pulse **«Renumerar por fecha…»**: enseña qué número cambia a cuál y, al confirmar, renumera las facturas, sus asientos y sus vencimientos. No cambia el número de la factura del documento. Las recibidas y las emitidas se numeran por separado.
+
+Las facturas de trimestres con el 303 presentado conservan su número, y no se renumera en un ejercicio cerrado ni con los libros ya legalizados.
