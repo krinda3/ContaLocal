@@ -401,7 +401,7 @@
   // ── Buscador de cuentas y terceros ──────────────────────────────────────────────────────────────────
   // Los campos con lista «dl-cuentas…» o «dl-terceros» sugieren mientras se escribe: buscan cada palabra tecleada dentro del número y de
   // la descripción (sin mayúsculas ni tildes). Al elegir se escribe el valor de la opción y se avisa con «change» para que el formulario se recalcule.
-  var MAX_SUGERENCIAS = 14;
+  var MAX_SUGERENCIAS = 200;
   var panel = null, campo = null, opciones = [], activa = -1;
 
   function llevaBuscador(el) {
@@ -512,7 +512,8 @@
   }, true);
   document.addEventListener('focusout', function (e) { if (e.target === campo) cerrarPanel(); });
   document.addEventListener('htmx:beforeSwap', cerrarPanel);
-  window.addEventListener('scroll', cerrarPanel, true);
+  // al desplazarse la pantalla la lista quedaría descolocada y se cierra; su propio desplazamiento (flechas, rueda, barra) no cuenta
+  window.addEventListener('scroll', function (e) { if (e.target !== panel) cerrarPanel(); }, true);
 })();
 
 // Avisa al programa de que esta pestaña sigue abierta; si ninguna avisa durante un rato, el programa (arrancado desde el icono) se cierra solo.
