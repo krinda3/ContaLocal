@@ -380,3 +380,13 @@ def test_aplicacion_con_los_datos_reales(clave, tmp_path):
             assert r.status_code == 200 and "Asiento contable" in r.text, (lista, i)
     texto = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(cliente.get(f"{base}/balance/exportar.pdf").content)).pages)
     assert f"{esperado:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") in texto
+
+
+def test_el_navegador_no_se_queda_con_el_programa_antiguo(cliente):
+    html = cliente.get(f"{BASE}/cuentas").text
+    for nombre in ("app.css", "app.js", "htmx.min.js"):
+        enlace = re.search(rf'"(/static/{re.escape(nombre)}\?v=\d+)"', html)
+        assert enlace, nombre  # la dirección lleva la fecha del fichero
+        r = cliente.get(enlace.group(1))
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+        assert cliente.get(enlace.group(1), headers={"If-None-Match": r.headers["etag"]}).status_code == 304

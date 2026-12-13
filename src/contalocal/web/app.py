@@ -56,14 +56,29 @@ def _clase_numero(valor, tipo: str) -> str:
 ICONO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#8cb33e"/><path d="M16 26V12m0 0c0-4 3-7 8-7 0 5-3 8-8 7zm0 6c0-3-2-5-6-5 0 4 2 6 6 5z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
 
+class EstaticosSinCache(StaticFiles):
+    """Los ficheros de `static` se comprueban siempre con el programa: sin esto, el navegador puede seguir usando el `app.js` de antes de actualizar."""
+
+    def file_response(self, *args, **kwargs):
+        respuesta = super().file_response(*args, **kwargs)
+        respuesta.headers["Cache-Control"] = "no-cache"  # no es «no guardar»: pregunta si ha cambiado y, si no, responde 304
+        return respuesta
+
+
+def _estatico(nombre: str) -> str:
+    """La dirección de un fichero de `static` con su fecha detrás: al cambiar el fichero cambia la dirección, y no vale la copia que el navegador tuviera guardada."""
+    return f"/static/{nombre}?v={int((AQUI / 'static' / nombre).stat().st_mtime)}"
+
+
 def crear_app(config: Configuracion | None = None) -> FastAPI:
     app = FastAPI(title="ContaLocal", docs_url=None, redoc_url=None)
     app.state.config = config or Configuracion()
     app.state.listados = todos_los_listados()
     app.state.importaciones = {}  # token → ((empresa, ejercicio, listado), bytes del Excel, nombre): vistas previas pendientes de confirmar
-    app.mount("/static", StaticFiles(directory=AQUI / "static"), name="static")
+    app.mount("/static", EstaticosSinCache(directory=AQUI / "static"), name="static")
     plantillas = Jinja2Templates(directory=AQUI / "plantillas")
     plantillas.env.filters["fmt"] = formatear
+    plantillas.env.globals["estatico"] = _estatico
     menu = construir_menu(app.state.listados)
     plantillas.env.globals.update(ayuda_url=ayuda.url_de_ayuda, clase_numero=_clase_numero, a_texto=a_texto_de_formulario, menu=menu, caja_de=lambda nombre: caja_de(menu, nombre))
 

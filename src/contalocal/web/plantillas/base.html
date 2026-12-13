@@ -6,9 +6,9 @@
   <title>{% block titulo %}ContaLocal{% endblock %}</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="/tema.css">
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <link rel="stylesheet" href="{{ estatico('app.css') }}">
+  <script src="{{ estatico('htmx.min.js') }}" defer></script>
+  <script src="{{ estatico('app.js') }}" defer></script>
 </head>
 <body>
   <header class="barra">
