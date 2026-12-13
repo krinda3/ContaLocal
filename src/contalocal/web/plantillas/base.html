@@ -10,7 +10,7 @@
   <script src="{{ estatico('htmx.min.js') }}" defer></script>
   <script src="{{ estatico('app.js') }}" defer></script>
 </head>
-<body>
+<body{% if ctx is defined and ctx and ctx.empresa %} data-digitos="{{ ctx.empresa.digitos_cuenta }}"{% endif %}>
   <header class="barra">
     <a class="marca" href="/">🌿 <span>ContaLocal</span></a>
     {% if ctx %}

@@ -419,6 +419,20 @@
     }
     return lista._datos;
   }
+  // Abreviatura de una subcuenta: el punto sustituye a los ceros de en medio («41.2» → 41000002). Los dígitos son los de la empresa.
+  function cuentaCompleta(texto) {
+    var m = /^\s*(\d+)\.(\d*)\s*$/.exec(texto), digitos = Number(document.body.dataset.digitos);
+    if (!m || !digitos || m[1].length + m[2].length > digitos) return null;
+    return m[1] + '0'.repeat(digitos - m[1].length - m[2].length) + m[2];
+  }
+  function esDeCuenta(el) {
+    return el.tagName === 'INPUT' && (/cuenta|contrapartida|^codigo$/.test(el.name || '') || /^dl-(cr-)?cuentas/.test(el.dataset.lista || el.getAttribute('list') || ''));
+  }
+  // en captura: el campo ya tiene el número entero cuando lo leen el recálculo del formulario y el envío
+  document.addEventListener('change', function (e) {
+    var completa = esDeCuenta(e.target) && cuentaCompleta(e.target.value);
+    if (completa) e.target.value = completa;
+  }, true);
   function cerrarPanel() {
     if (panel) { panel.remove(); panel = null; }
     campo = null; opciones = []; activa = -1;
@@ -437,9 +451,10 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function mostrarSugerencias(el) {
-    var palabras = normalizar(el.value).split(/\s+/).filter(Boolean);
+    var escrito = (esDeCuenta(el) && cuentaCompleta(el.value)) || el.value;
+    var palabras = normalizar(escrito).split(/\s+/).filter(Boolean);
     var datos = datosDeLista(el);
-    var q = normalizar(el.value).trim();
+    var q = normalizar(escrito).trim();
     var encontrados = datos.filter(function (d) { return palabras.every(function (p) { return d.clave.indexOf(p) >= 0; }); });
     if (q) {  // primero los que empiezan por lo escrito (por el número de cuenta)
       encontrados.sort(function (a, b) { return (a.clave.indexOf(q) === 0 ? 0 : 1) - (b.clave.indexOf(q) === 0 ? 0 : 1); });

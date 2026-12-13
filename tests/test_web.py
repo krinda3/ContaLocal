@@ -390,3 +390,8 @@ def test_el_navegador_no_se_queda_con_el_programa_antiguo(cliente):
         r = cliente.get(enlace.group(1))
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
         assert cliente.get(enlace.group(1), headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+
+
+def test_las_paginas_dicen_los_digitos_de_las_subcuentas(cliente):
+    # con ellos el navegador completa la abreviatura con punto: 41.2 → 41000002
+    assert '<body data-digitos="8">' in cliente.get(f"{BASE}/cuentas").text

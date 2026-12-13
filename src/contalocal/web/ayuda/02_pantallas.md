@@ -18,6 +18,10 @@ Esta lista la genera el propio programa a partir de su menú: siempre coincide c
 
 Los asientos de las facturas, de los movimientos de banco, de las liquidaciones de IVA y del cierre **se crean solos**: no se teclean ni se editan a mano. Si una factura está mal, se corrige la factura y el asiento se regenera. Los **asientos manuales** son para lo que no tiene factura ni banco (nóminas, seguros, ajustes), y se puede usar una [plantilla](tema:contabilidad#asientos-manuales-y-plantillas).
 
+## Escribir una cuenta deprisa
+
+En cualquier campo de cuenta, **el punto sustituye a los ceros de en medio**: con subcuentas de 8 cifras, «41.2» es la 41000002 y «572.» es la 57200000. El número se completa al salir del campo (Tabulador o Intro).
+
 ## Ventanas y pestañas
 
 Las ventanas se pueden **mover arrastrando su título**, para ver lo que queda debajo; con doble clic en el título vuelven al centro. No se cierran al pinchar fuera: use sus botones o la tecla Esc.
