@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from contalocal.db.modelos import Cuenta, Ejercicio, Empresa, Parametro
+from contalocal.db.modelos import CategoriaGasto, Cuenta, Ejercicio, Empresa, Parametro, Plantilla, PlantillaLinea
 from contalocal.domain.errores import ErrorContable
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
 from contalocal.servicios.cuentas import (
@@ -124,3 +124,42 @@ def test_un_grupo_agotado_avisa(sesion, emp):
     crear_cuenta(sesion, e.id, "40099999", "LA ÚLTIMA")
     with pytest.raises(ErrorContable, match="no tiene más cuentas libres"):
         siguiente_cuenta_libre(sesion, e.id, "400")
+
+
+def _banco_con_apunte(sesion, e, ej):
+    banco = crear_cuenta(sesion, e.id, "57200001", "Banco")
+    crear_cuenta(sesion, e.id, "10000000", "Capital")
+    grabar_asiento(sesion, ej, tipo=4, numero=1, fecha=date(2026, 1, 2), lineas=[LineaAsiento("57200001", D(5)), LineaAsiento("10000000", D(-5))])
+    return banco
+
+
+def test_cambiar_el_numero_de_una_cuenta_en_uso(sesion, emp):
+    e, ej = emp
+    banco = _banco_con_apunte(sesion, e, ej)
+    sesion.add(Parametro(empresa_id=e.id, clave="PTE_APLIC", valor="57200001"))
+    categoria = CategoriaGasto(empresa_id=e.id, codigo="X", nombre="X", cuentas="62,57200001", cuenta_destino="57200001")
+    plantilla = Plantilla(empresa_id=e.id, titulo="T")
+    sesion.add_all([categoria, plantilla])
+    sesion.flush()
+    linea = PlantillaLinea(plantilla_id=plantilla.id, orden=1, cuenta="57200001", dhc="D")
+    sesion.add(linea)
+    sesion.flush()
+    with pytest.raises(ErrorContable, match="Confirmo el cambio"):
+        modificar_cuenta(sesion, banco, codigo="57200009")
+    modificar_cuenta(sesion, banco, codigo="57200009", confirmado=True)
+    assert banco.codigo == "57200009" and usos_de_cuenta(sesion, banco) == [("apunte", 1), ("parametro", 1)]
+    assert (categoria.cuentas, categoria.cuenta_destino, linea.cuenta) == ("62,57200009", "57200009", "57200009")
+
+
+def test_el_cambio_de_numero_avisa_del_grupo_y_respeta_lo_intocable(sesion, emp):
+    e, ej = emp
+    banco = _banco_con_apunte(sesion, e, ej)
+    with pytest.raises(ErrorContable, match="cambia de 572 a 570"):
+        modificar_cuenta(sesion, banco, codigo="57000009")
+    with pytest.raises(ErrorContable, match="retenciones"):
+        modificar_cuenta(sesion, banco, codigo="47300009", confirmado=True)
+    ej.cerrado = True
+    sesion.flush()
+    with pytest.raises(ErrorContable, match="apuntes en 2026"):
+        modificar_cuenta(sesion, banco, codigo="57200009", confirmado=True)
+    assert banco.codigo == "57200001"

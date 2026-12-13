@@ -50,3 +50,9 @@ Los estados oficiales **no incluyen la regularización ni el cierre**: salen igu
 ## Liquidación del IVA
 
 [Liquidación del IVA](pantalla:liquidacion-iva) tiene un renglón por periodo: doble clic para ver el cálculo, **liquidarlo** (crea el asiento de regularización del IVA del periodo), volver a liquidarlo o **deshacer** la liquidación. La presentación del modelo es aparte: [Los modelos de la AEAT](tema:modelos).
+
+## Cambiar el número de una cuenta
+
+En el plan de cuentas, doble clic en la cuenta, escriba el número nuevo (tiene que estar libre) y guarde. Si la cuenta ya se usa, el programa dice dónde y pide marcar **«Confirmo el cambio de número»**: facturas, asientos, fichas, plantillas y categorías pasan al número nuevo, en todos los ejercicios.
+
+No se puede si la cuenta tiene apuntes en un ejercicio cerrado o con los libros legalizados, ni para meter o sacar una cuenta de las retenciones (4751 y 473). Para llevar facturas a otra cuenta que **ya existe**, use «Cambiar cuenta de las marcadas» en la lista de facturas.

@@ -395,3 +395,24 @@ def test_el_navegador_no_se_queda_con_el_programa_antiguo(cliente):
 def test_las_paginas_dicen_los_digitos_de_las_subcuentas(cliente):
     # con ellos el navegador completa la abreviatura con punto: 41.2 → 41000002
     assert '<body data-digitos="8">' in cliente.get(f"{BASE}/cuentas").text
+
+
+def test_cambiar_el_numero_de_una_cuenta_desde_el_plan_pide_confirmacion(cliente):
+    s = cliente.app.state.config.sesion("prueba")
+    ejercicio = s.scalar(select(Ejercicio))
+    for codigo in ("62900001", "55100000"):
+        if not s.scalar(select(Cuenta).where(Cuenta.codigo == codigo)):
+            s.add(Cuenta(empresa_id=ejercicio.empresa_id, codigo=codigo, nombre=codigo))
+    s.flush()
+    grabar_asiento(s, ejercicio, tipo=4, numero=900, fecha=date(2026, 1, 2), lineas=[LineaAsiento("62900001", Decimal("5")), LineaAsiento("55100000", Decimal("-5"))])
+    id_ = s.scalar(select(Cuenta.id).where(Cuenta.codigo == "62900001"))
+    s.commit()
+    s.close()
+    datos = {"id": str(id_), "codigo": "62900005", "nombre": "Varios"}
+    r = cliente.post(f"{BASE}/cuentas/guardar", data=datos)
+    assert "Confirmo el cambio de número" in r.text and "está en uso en apunte (1)" in r.text and 'name="confirmar_numero"' in r.text
+    r = cliente.post(f"{BASE}/cuentas/guardar", data=datos | {"confirmar_numero": "on"})
+    assert r.status_code == 200 and "Guardado" in r.headers["HX-Trigger"].encode().decode("unicode_escape")
+    s = cliente.app.state.config.sesion("prueba")
+    assert s.get(Cuenta, id_).codigo == "62900005"
+    s.close()

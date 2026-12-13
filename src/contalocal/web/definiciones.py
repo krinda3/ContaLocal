@@ -36,7 +36,9 @@ class ListadoCuentas(Listado):
         Col("codigo", "Cuenta", TEXTO, 1), Col("nombre", "Nombre", TEXTO, 4), Col("subgrupo", "Subgrupo PGC", TEXTO, 3),
         Col("debe", "Debe", DINERO, 1.3), Col("haber", "Haber", DINERO, 1.3), Col("saldo", "Saldo", DINERO, 1.3), Col("usos", "Apuntes", ENTERO, 0.8),
     ]
-    campos = [Campo("codigo", "Código de la subcuenta", requerido=True), Campo("nombre", "Nombre", requerido=True)]
+    campos = [Campo("codigo", "Código de la subcuenta", requerido=True), Campo("nombre", "Nombre", requerido=True),
+              Campo("confirmar_numero", "Confirmo el cambio de número", "checkbox", solo_edicion=True,
+                    ayuda="Sólo si cambia el número de una cuenta que ya se usa: el nuevo pasa a todos sus registros")]
     anadir = borrar = editable = True
 
     def filas(self, ctx, params):
@@ -65,7 +67,7 @@ class ListadoCuentas(Listado):
         if id is None:
             return str(svc_cuentas.crear_cuenta(ctx.sesion, ctx.empresa.id, datos["codigo"], datos["nombre"]).id)
         cuenta = ctx.sesion.get(Cuenta, int(id))
-        svc_cuentas.modificar_cuenta(ctx.sesion, cuenta, codigo=datos["codigo"], nombre=datos["nombre"])
+        svc_cuentas.modificar_cuenta(ctx.sesion, cuenta, codigo=datos["codigo"], nombre=datos["nombre"], confirmado=datos.get("confirmar_numero", False))
         return id
 
     def eliminar(self, ctx, ids):

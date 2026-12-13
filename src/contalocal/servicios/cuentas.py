@@ -7,7 +7,9 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from contalocal.db.modelos import Base, Cuenta, Empresa, Parametro, Tercero
+from contalocal.db.modelos import (
+    ENVIADA, Apunte, Asiento, Base, CategoriaGasto, Cuenta, Ejercicio, Empresa, FacturaTrimestre, Legalizacion, Parametro, Plantilla, PlantillaLinea, Tercero,
+)
 from contalocal.domain.errores import ErrorContable
 
 
@@ -79,15 +81,62 @@ def crear_cuenta(sesion: Session, empresa_id: int, codigo: str, nombre: str) -> 
     return cuenta
 
 
-def modificar_cuenta(sesion: Session, cuenta: Cuenta, *, codigo: str | None = None, nombre: str | None = None) -> Cuenta:
-    """El nombre se cambia siempre; el código sólo si nada usa la cuenta."""
+GRUPOS_QUE_EL_PROGRAMA_RECONOCE = ("4751", "473")  # las retenciones se identifican por el principio del número
+
+
+def _ejercicios_intocables(sesion: Session, cuenta: Cuenta) -> list[int]:
+    """Años con apuntes de la cuenta que ya no pueden cambiar: ejercicio cerrado o libros legalizados (el diario enviado lleva ese número)."""
+    con_apuntes = sesion.scalars(select(Ejercicio).join(Asiento, Asiento.ejercicio_id == Ejercicio.id).join(Apunte, Apunte.asiento_id == Asiento.id)
+                                 .where(Apunte.cuenta_id == cuenta.id).distinct()).all()
+    legalizados = set(sesion.scalars(select(Legalizacion.anio).where(Legalizacion.empresa_id == cuenta.empresa_id, Legalizacion.estado == ENVIADA)))
+    return sorted(e.anio for e in con_apuntes if e.cerrado or e.anio in legalizados)
+
+
+def _exigir_cambio_de_codigo(sesion: Session, cuenta: Cuenta, nuevo: str, confirmado: bool) -> None:
+    """Lo que hace falta para cambiar el número de una cuenta en uso. Una que no se usa se cambia sin más."""
+    usos = usos_de_cuenta(sesion, cuenta)
+    if not usos:
+        return
+    actual = cuenta.codigo
+    for grupo in GRUPOS_QUE_EL_PROGRAMA_RECONOCE:
+        if actual.startswith(grupo) != nuevo.startswith(grupo):
+            raise ErrorContable(f"No se puede cambiar {actual} por {nuevo}: las cuentas de retenciones ({grupo}) se reconocen por su número, y una cuenta en uso no puede entrar ni salir de ellas")
+    anios = _ejercicios_intocables(sesion, cuenta)
+    if anios:
+        raise ErrorContable(f"No se puede cambiar el número de {actual}: tiene apuntes en {', '.join(map(str, anios))}, con el ejercicio cerrado o los libros legalizados")
+    if not confirmado:
+        aviso = (f"La cuenta {actual} está en uso en {_describir(usos)}. Si pasa a ser la {nuevo}, cambiará en todos esos registros y en todos los ejercicios.")
+        if actual[:3] != nuevo[:3]:
+            aviso += f" Además cambia de {actual[:3]} a {nuevo[:3]}: saldrá en otro sitio del balance o de la cuenta de resultados."
+        raise ErrorContable(aviso + " Para hacerlo, marque «Confirmo el cambio de número» y vuelva a guardar.")
+
+
+def _renombrar_en_textos(sesion: Session, empresa_id: int, actual: str, nuevo: str) -> None:
+    """Los pocos sitios que guardan el número escrito en vez de apuntar a la cuenta."""
+    for p in sesion.scalars(select(Parametro).where(Parametro.empresa_id == empresa_id, Parametro.valor == actual)):
+        p.valor = nuevo
+    for c in sesion.scalars(select(CategoriaGasto).where(CategoriaGasto.empresa_id == empresa_id)):
+        if c.cuenta_destino == actual:
+            c.cuenta_destino = nuevo
+        partes = [x.strip() for x in (c.cuentas or "").split(",")]
+        if actual in partes:
+            c.cuentas = ",".join(nuevo if x == actual else x for x in partes)
+    lineas = select(PlantillaLinea).join(Plantilla, Plantilla.id == PlantillaLinea.plantilla_id).where(Plantilla.empresa_id == empresa_id, PlantillaLinea.cuenta == actual)
+    for linea in sesion.scalars(lineas):
+        linea.cuenta = nuevo
+    for f in sesion.scalars(select(FacturaTrimestre).where(FacturaTrimestre.empresa_id == empresa_id, FacturaTrimestre.pago_subcuenta == actual)):
+        f.pago_subcuenta = nuevo
+
+
+def modificar_cuenta(sesion: Session, cuenta: Cuenta, *, codigo: str | None = None, nombre: str | None = None, confirmado: bool = False) -> Cuenta:
+    """El nombre se cambia siempre. El número, a uno libre: si la cuenta está en uso hay que confirmarlo, y los registros la siguen."""
     if codigo is not None and validar_codigo(codigo, digitos_de(sesion, cuenta.empresa_id)) != cuenta.codigo:
-        usos = usos_de_cuenta(sesion, cuenta)
-        if usos:
-            raise ErrorContable(f"No se puede cambiar el código de {cuenta.codigo}: está en uso en {_describir(usos)}")
-        if sesion.scalar(select(Cuenta.id).where(Cuenta.empresa_id == cuenta.empresa_id, Cuenta.codigo == codigo.strip())):
-            raise ErrorContable(f"Ya existe la cuenta {codigo.strip()}")
-        cuenta.codigo = codigo.strip()
+        nuevo = codigo.strip()
+        if sesion.scalar(select(Cuenta.id).where(Cuenta.empresa_id == cuenta.empresa_id, Cuenta.codigo == nuevo)):
+            raise ErrorContable(f"Ya existe la cuenta {nuevo}")
+        _exigir_cambio_de_codigo(sesion, cuenta, nuevo, confirmado)
+        _renombrar_en_textos(sesion, cuenta.empresa_id, cuenta.codigo, nuevo)
+        cuenta.codigo = nuevo
     if nombre is not None:
         if not nombre.strip():
             raise ErrorContable("Falta el nombre de la cuenta")
