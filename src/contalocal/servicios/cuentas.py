@@ -273,13 +273,19 @@ GRUPO_POR_DEFECTO = {"P": "400", "C": "430"}
 
 
 def siguiente_cuenta_libre(sesion: Session, empresa_id: int, grupo: str) -> str:
-    """La siguiente subcuenta libre del grupo (3 dígitos): la mayor que exista más uno, o `<grupo>00001` (con los dígitos de la empresa) si no hay ninguna."""
+    """La siguiente subcuenta libre del grupo (3 dígitos): la mayor que exista más uno, o `<grupo>00001` (con los dígitos de la empresa) si no hay ninguna.
+
+    En los grupos de terceros no cuentan las que empiezan por `<grupo>9` (4009, 4109, 4309…): son las de «facturas pendientes de recibir o de formalizar», no de un proveedor o cliente."""
     if len(grupo) != 3 or not grupo.isdigit():
         raise ErrorContable("El grupo de la cuenta tiene 3 dígitos (por ejemplo 400)")
     digitos = digitos_de(sesion, empresa_id)
-    mayor = sesion.scalar(select(func.max(Cuenta.codigo)).where(Cuenta.empresa_id == empresa_id, Cuenta.codigo.like(f"{grupo}%"), func.length(Cuenta.codigo) == digitos))
+    reservadas = f"{grupo}9" if grupo in GRUPOS_DE_TERCERO else None
+    condiciones = [Cuenta.empresa_id == empresa_id, Cuenta.codigo.like(f"{grupo}%"), func.length(Cuenta.codigo) == digitos]
+    if reservadas:
+        condiciones.append(Cuenta.codigo.not_like(f"{reservadas}%"))
+    mayor = sesion.scalar(select(func.max(Cuenta.codigo)).where(*condiciones))
     siguiente = int(mayor) + 1 if mayor else int(grupo + "1".rjust(digitos - 3, "0"))
-    if not str(siguiente).startswith(grupo) or len(str(siguiente)) != digitos:
+    if not str(siguiente).startswith(grupo) or len(str(siguiente)) != digitos or (reservadas and str(siguiente).startswith(reservadas)):
         raise ErrorContable(f"El grupo {grupo} no tiene más cuentas libres")
     return str(siguiente)
 

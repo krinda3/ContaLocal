@@ -121,7 +121,7 @@ def test_un_grupo_agotado_avisa(sesion, emp):
     from contalocal.servicios.cuentas import siguiente_cuenta_libre
 
     e, _ = emp
-    crear_cuenta(sesion, e.id, "40099999", "LA ÚLTIMA")
+    crear_cuenta(sesion, e.id, "40089999", "LA ÚLTIMA")
     with pytest.raises(ErrorContable, match="no tiene más cuentas libres"):
         siguiente_cuenta_libre(sesion, e.id, "400")
 
@@ -163,3 +163,13 @@ def test_el_cambio_de_numero_avisa_del_grupo_y_respeta_lo_intocable(sesion, emp)
     with pytest.raises(ErrorContable, match="apuntes en 2026"):
         modificar_cuenta(sesion, banco, codigo="57200009", confirmado=True)
     assert banco.codigo == "57200001"
+
+
+def test_las_pendientes_de_recibir_no_arrastran_la_numeracion(sesion, emp):
+    from contalocal.servicios.cuentas import siguiente_cuenta_libre
+
+    e, _ = emp
+    crear_cuenta(sesion, e.id, "41090001", "TICKETS")
+    assert siguiente_cuenta_libre(sesion, e.id, "410") == "41000001"
+    crear_cuenta(sesion, e.id, "41000007", "ACREEDOR")
+    assert siguiente_cuenta_libre(sesion, e.id, "410") == "41000008"

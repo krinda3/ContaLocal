@@ -263,6 +263,13 @@ def buscar_parecida(sesion: Session, empresa_id: int, sentido: str, numero: str,
     ).first()
 
 
+def _cuenta_de_la_ultima_factura(sesion: Session, tercero_id: int, sentido: str) -> int | None:
+    """La subcuenta de gasto o ingreso de su última factura: lo que propone el formulario cuando la ficha no tiene una."""
+    return sesion.scalars(
+        select(Factura.cuenta_contrapartida_id).where(Factura.tercero_id == tercero_id, Factura.sentido == sentido).order_by(Factura.fecha_contable.desc(), Factura.numero.desc()).limit(1)
+    ).first()
+
+
 def _gasto_por_defecto(sesion: Session, empresa_id: int, sentido: str) -> str:
     """La subcuenta de gasto (o ingreso) que se usa si el tercero no tiene una: la del PGC con los dígitos de la empresa."""
     return svc_cuentas.cuenta_estandar(CUENTA_GASTO_POR_DEFECTO[sentido], svc_cuentas.digitos_de(sesion, empresa_id))
@@ -367,8 +374,10 @@ def planificar(sesion: Session, ejercicio: Ejercicio, sentido: str, filas: list[
             p.avisos.append(f"Se creará el {'proveedor' if sentido == 'R' else 'cliente'} «{f.nombre}»" + (f" ({f.nif})" if f.nif else "") + " con su subcuenta")
         elif p.tercero is not None and p.tercero.cuenta_id is None:
             p.errores.append(f"«{p.tercero.nombre}» no tiene subcuenta contable")
-        elif p.tercero is not None and p.tercero.cuenta_gasto_id is None:
-            p.avisos.append(f"«{p.tercero.nombre}» no tiene subcuenta de {'gasto' if sentido == 'R' else 'ingreso'}: se usará {_gasto_por_defecto(sesion, ejercicio.empresa_id, sentido)}")
+        elif p.tercero is not None and p.tercero.cuenta_gasto_id is None and f.cuenta_gasto_id is None:
+            anterior = _cuenta_de_la_ultima_factura(sesion, p.tercero.id, sentido)
+            usara = f"{sesion.get(Cuenta, anterior).codigo}, la de su última factura" if anterior else _gasto_por_defecto(sesion, ejercicio.empresa_id, sentido)
+            p.avisos.append(f"«{p.tercero.nombre}» no tiene subcuenta de {'gasto' if sentido == 'R' else 'ingreso'} en su ficha: se usará {usara}")
         # --- duplicadas
         clave = (normalizar_nif(f.nif) or _clave(f.nombre), f.numero.strip().upper())
         existente = buscar_duplicada(sesion, empresa_id, sentido, p.tercero.id if p.tercero else None, f.numero)
@@ -474,7 +483,7 @@ def importar(
                                                     cuenta=pedida if len(pedida) == digitos else None, grupo_cuenta=pedida if len(pedida) == 3 else grupo, cuenta_gasto=gasto)
                 creados[clave] = tercero
                 res.terceros_nuevos.append(f"{tercero.nombre} ({sesion.get(Cuenta, tercero.cuenta_id).codigo})")
-        contra = f.cuenta_gasto_id or tercero.cuenta_gasto_id or _id_de_cuenta(sesion, ejercicio.empresa_id, _gasto_por_defecto(sesion, ejercicio.empresa_id, sentido))
+        contra = f.cuenta_gasto_id or tercero.cuenta_gasto_id or _cuenta_de_la_ultima_factura(sesion, tercero.id, sentido) or _id_de_cuenta(sesion, ejercicio.empresa_id, _gasto_por_defecto(sesion, ejercicio.empresa_id, sentido))
         if contra is None:
             raise ErrorContable(f"Fila {f.fila}: no hay subcuenta de {'gasto' if sentido == 'R' else 'ingreso'} para «{tercero.nombre}»")
         factura = Factura(

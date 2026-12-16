@@ -279,3 +279,20 @@ def test_la_lista_del_trimestre_guarda_lo_que_se_cobra(entorno):
     assert (pendiente.total, pendiente.irpf_cuota) == (D("63.60"), D("9.00"))
     (plan,) = planificar(sesion, ej, "E", [fila_de(sesion, pendiente)])
     assert not plan.errores and plan.total == D("72.60") and plan.retencion == D("9.00")
+
+
+def test_sin_cuenta_en_la_ficha_se_usa_la_de_su_ultima_factura(entorno):
+    sesion, ej, almacen, _, _ = entorno
+    _cuentas_de_emitidas(entorno)
+    otra = Cuenta(empresa_id=ej.empresa_id, codigo="70500009", nombre="CUOTAS")
+    sesion.add(otra)
+    sesion.flush()
+    fila = lambda numero: ["CLIENTE UNO", "B22222222", "21/07/2026", numero, 60, 21, 12.6, 72.6, "", "", ""]
+    (primera,) = planificar(sesion, ej, "E", leer_excel(excel_irpf(fila("E-1"))))
+    assert any("se usará 70500000" in a for a in primera.avisos)
+    primera.fila.cuenta_gasto_id = otra.id
+    importar(sesion, almacen, ej, "E", [primera])
+    (segunda,) = planificar(sesion, ej, "E", leer_excel(excel_irpf(fila("E-2"))))
+    assert any("se usará 70500009, la de su última factura" in a for a in segunda.avisos)
+    importar(sesion, almacen, ej, "E", [segunda])
+    assert [f.cuenta_contrapartida_id for f in sesion.scalars(select(Factura))] == [otra.id, otra.id]

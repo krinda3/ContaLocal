@@ -128,7 +128,8 @@
       titulo.hidden = true;
       panel.setAttribute('role', 'tabpanel');
       paneles.appendChild(panel);
-      boton.type = 'button'; boton.setAttribute('role', 'tab'); boton.textContent = titulo.textContent.trim();
+      boton.type = 'button'; boton.setAttribute('role', 'tab'); boton.textContent = titulo.dataset.pestana || titulo.textContent.trim();
+      if (titulo.dataset.pestana) boton.title = titulo.textContent.trim();
       boton.addEventListener('click', function () { activar(n); });
       barra.appendChild(boton);
     });

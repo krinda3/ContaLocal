@@ -6,7 +6,10 @@
 {% for e in errores %}<div class="aviso error" role="alert">{{ e }}</div>{% endfor %}
 <form class="formulario ficha con-pestanas" method="post" action="/empresa/{{ slug }}">
   {% for titulo, campos in secciones %}
-  <h3 class="seccion-formulario">{{ titulo }}</h3>
+  {# nombre corto de la pestaña, para que quepan todas en una línea; el título entero sale al dejar el ratón encima #}
+  {% set corto = {"Datos generales": "General", "Domicilio y contacto": "Domicilio", "Copias en OneDrive": "Copias", "Registro Mercantil": "Registro"}.get(titulo)
+       or ("Sociedades" if titulo.startswith("Impuesto sobre Sociedades") else "Legalización" if titulo.startswith("Registro Mercantil:") else titulo) %}
+  <h3 class="seccion-formulario" data-pestana="{{ corto }}">{{ titulo }}</h3>
   <div class="campos">
     {% for nombre, etiqueta, ancho in campos %}
     <div class="campo {% if ancho == 2 %}doble{% endif %}"><label for="f-{{ nombre }}">{{ etiqueta }}</label>
@@ -17,7 +20,7 @@
   <p class="suave"><input type="hidden" name="is_cifra_presente" value="1"><label><input type="checkbox" name="is_cifra_menor_1m" value="1" {% if empresa.is_cifra_menor_1m %}checked{% endif %}> El importe neto de la cifra de negocios del periodo anterior es inferior a un millón de euros (marca del 202). La domiciliación usa el IBAN de «Domicilio y contacto».</label></p>
   {% endif %}
   {% endfor %}
-  <h3 class="seccion-formulario">Actividades (modelo 390)</h3>
+  <h3 class="seccion-formulario" data-pestana="Actividades">Actividades (modelo 390)</h3>
   <p class="suave">La primera es la principal; el 390 admite hasta 6. Código de actividad (por ejemplo A03) y epígrafe del IAE (por ejemplo 8431).</p>
   <div class="campos lineas" id="lineas-actividades">
     {% for d, c, e in actividades %}
@@ -29,7 +32,7 @@
     {% endfor %}
   </div>
   <p><button type="button" class="boton plano" data-anadir="lineas-actividades">+ Añadir línea</button></p>
-  <h3 class="seccion-formulario">Representantes con poder (modelo 390)</h3>
+  <h3 class="seccion-formulario" data-pestana="Apoderados">Representantes con poder (modelo 390)</h3>
   <p class="suave">Hasta 3. Fecha del poder como DDMMAA y notaría (hasta 12 caracteres).</p>
   <div class="campos lineas" id="lineas-representantes">
     {% for n, nif, f, nt in representantes %}
@@ -42,7 +45,7 @@
     {% endfor %}
   </div>
   <p><button type="button" class="boton plano" data-anadir="lineas-representantes">+ Añadir línea</button></p>
-  <h3 class="seccion-formulario">Modelos que presenta</h3>
+  <h3 class="seccion-formulario" data-pestana="Modelos">Modelos que presenta</h3>
   <p class="suave">Marque lo que esta empresa presenta. Sólo de ello salen los plazos del panel, los avisos de la auditoría, los pasos del trimestre y las opciones del menú; lo demás se esconde (los modelos que ya tienen presentaciones registradas siguen a la vista). Si duda de qué modelos le corresponden, consúltelo con su asesor.</p>
   <input type="hidden" name="modelos_presente" value="1">
   <div class="campos">
@@ -50,7 +53,7 @@
     <label class="opcion-radio"><input type="checkbox" name="modelos" value="{{ codigo }}" {% if codigo in modelos_marcados %}checked{% endif %}> {{ texto }}</label>
     {% endfor %}
   </div>
-  <h3 class="seccion-formulario">Protección de acceso y certificado digital</h3>
+  <h3 class="seccion-formulario" data-pestana="Acceso">Protección de acceso y certificado digital</h3>
   {% set proteccion_actual = proteccion %}{% include '_proteccion.html' %}
   <div id="bloque-certificado">
   <p class="suave">Con certificado, su contraseña es la de entrada a esta empresa. Aquí sólo se guarda la <strong>ruta</strong> del fichero
