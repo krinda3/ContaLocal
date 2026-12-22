@@ -20,6 +20,10 @@ En [Extractos del banco](pantalla:extractos), **Importar extracto** con el Excel
 
 En [Recibidas del trimestre](pantalla:conciliacion), **Cargar facturas** con el Excel de recibidas. Sale una fila por factura, con el movimiento del extracto que parece haberla pagado. Las dudosas y las que no tienen movimiento se señalan.
 
+**Cargar no es contabilizar.** Lo que se carga aquí queda en una lista de trabajo hasta que se aplica (pasos 5 en adelante). El **Importar** de [Facturas recibidas](pantalla:facturas-recibidas) es otra cosa: contabiliza directamente. Use uno de los dos caminos para cada factura.
+
+Si una factura tiene un error, corríjala en el Excel y vuelva a cargarlo: mientras no esté contabilizada toma los datos nuevos, también si la había borrado de la lista. Si cambia el proveedor, el número, la fecha o el total, entra como otra factura y hay que borrar la anterior.
+
 ### 3. Quitar las duplicadas
 
 **Quitar duplicadas**: el reconocimiento de PDF a veces trae la misma factura dos veces (la factura y su justificante de pago). Revise las parejas y confirme.

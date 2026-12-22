@@ -49,6 +49,32 @@ class ResultadoCarga:
     repetidas: int = 0
     recuperadas: int = 0  # las que el usuario había borrado de la lista y vuelven al cargar el Excel otra vez
     avisos: list[str] = field(default_factory=list)
+    actualizadas: int = 0  # las que seguían sin contabilizar y el Excel trae ahora con otros datos
+
+
+def _sin_contabilizar(sesion: Session, empresa_id: int, sentido: str) -> dict[str, FacturaTrimestre]:
+    """Las de la lista (borradas o no) a las que volver a cargar el Excel les puede cambiar los datos: ni contabilizadas ni quitadas por duplicadas."""
+    return {f.clave: f for f in sesion.scalars(select(FacturaTrimestre).where(
+        FacturaTrimestre.empresa_id == empresa_id, FacturaTrimestre.sentido == sentido, FacturaTrimestre.factura_id.is_(None), FacturaTrimestre.descartada_por.is_distinct_from("duplicada")))}
+
+
+def _releer(resultado: ResultadoCarga, fila: FacturaTrimestre | None, datos: dict) -> None:
+    """Pasa a una factura que ya estaba en la lista lo que trae ahora el Excel. Lo elegido en el programa (proveedor, subcuenta, quién la pagó) se conserva."""
+    if fila is None:  # contabilizada, quitada por duplicada o repetida en este mismo Excel: no se toca
+        resultado.repetidas += 1
+        return
+    cambios = {campo: valor for campo, valor in datos.items() if campo != "fichero" and getattr(fila, campo) != valor}
+    for campo, valor in cambios.items():
+        setattr(fila, campo, valor)
+    if cambios:
+        fila.fichero = datos["fichero"]
+    if fila.descartada:  # la había borrado el usuario: vuelve a la lista
+        fila.descartada, fila.descartada_por = False, None
+        resultado.recuperadas += 1
+    elif cambios:
+        resultado.actualizadas += 1
+    else:
+        resultado.repetidas += 1
 
 
 def _dinero(valor) -> Decimal | None:
@@ -113,8 +139,7 @@ def cargar_emitidas(sesion: Session, empresa_id: int, fichero: str, contenido: b
     resultado = ResultadoCarga(fichero=fichero)
     propio = normalizar_nif(getattr(sesion.get(Empresa, empresa_id), "nif", ""))
     existentes = set(sesion.scalars(select(FacturaTrimestre.clave).where(FacturaTrimestre.empresa_id == empresa_id, FacturaTrimestre.sentido == "E")))
-    recuperables = {f.clave: f for f in sesion.scalars(select(FacturaTrimestre).where(FacturaTrimestre.empresa_id == empresa_id, FacturaTrimestre.sentido == "E", FacturaTrimestre.descartada.is_(True),
-                                                                                          FacturaTrimestre.factura_id.is_(None), FacturaTrimestre.descartada_por.is_distinct_from("duplicada")))}
+    abiertas = _sin_contabilizar(sesion, empresa_id, "E")
     for n, d in enumerate(leer_emitidas_verifactu(contenido), start=2):
         resultado.leidas += 1
         emisor = normalizar_nif(_texto(d["emisor_nif"]))
@@ -132,21 +157,16 @@ def cargar_emitidas(sesion: Session, empresa_id: int, fichero: str, contenido: b
             if abs(total - (base + iva)) <= Decimal("0.02"):
                 total -= retenido if base >= 0 else -retenido
         clave = clave_de(nif, numero, fecha, total)
+        datos = dict(fichero=fichero, nombre=_texto(d["nombre"]), nif=nif, fecha_factura=fecha, numero_factura=numero, base=_dinero(d["base"]), porcentaje_iva=_dinero(d["porcentaje_iva"]),
+                     cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra="", irpf_pct=pct_irpf, irpf_cuota=cuota_irpf)
         if clave in existentes:
-            if clave in recuperables:  # la había borrado el usuario: vuelve a la lista
-                fila = recuperables.pop(clave)
-                fila.descartada, fila.descartada_por = False, None
-                resultado.recuperadas += 1
-            else:
-                resultado.repetidas += 1
+            _releer(resultado, abiertas.pop(clave, None), datos)
             continue
         existentes.add(clave)
         estado = _texto(d["estado"])
         if estado and any(m in estado.lower() for m in ("error", "anulad", "rechaz")):
             resultado.avisos.append(f"Fila {n}: la factura {numero} está en estado «{estado}» en Verifactu; se carga igualmente, revísela")
-        sesion.add(FacturaTrimestre(empresa_id=empresa_id, sentido="E", clave=clave, fichero=fichero, nombre=_texto(d["nombre"]), nif=nif, fecha_factura=fecha, numero_factura=numero,
-                                    base=_dinero(d["base"]), porcentaje_iva=_dinero(d["porcentaje_iva"]), cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra="",
-                                    irpf_pct=pct_irpf, irpf_cuota=cuota_irpf))
+        sesion.add(FacturaTrimestre(empresa_id=empresa_id, sentido="E", clave=clave, **datos))
         resultado.nuevas += 1
     if not resultado.leidas:
         raise ErrorContable("El Excel no trae ninguna factura")
@@ -178,8 +198,7 @@ def cargar_recibidas(sesion: Session, empresa_id: int, fichero: str, contenido: 
     resultado = ResultadoCarga(fichero=fichero)
     propio = normalizar_nif(getattr(sesion.get(Empresa, empresa_id), "nif", ""))
     existentes = set(sesion.scalars(select(FacturaTrimestre.clave).where(FacturaTrimestre.empresa_id == empresa_id, FacturaTrimestre.sentido == "R")))
-    recuperables = {f.clave: f for f in sesion.scalars(select(FacturaTrimestre).where(FacturaTrimestre.empresa_id == empresa_id, FacturaTrimestre.sentido == "R", FacturaTrimestre.descartada.is_(True),
-                                                                                          FacturaTrimestre.factura_id.is_(None), FacturaTrimestre.descartada_por.is_distinct_from("duplicada")))}
+    abiertas = _sin_contabilizar(sesion, empresa_id, "R")
     for n, d in enumerate(leer_recibidas_verifactu(contenido), start=2):
         resultado.leidas += 1
         fecha, total = _fecha(d["fecha_factura"]), _dinero(d["total"])
@@ -190,21 +209,17 @@ def cargar_recibidas(sesion: Session, empresa_id: int, fichero: str, contenido: 
         if propio and normalizar_nif(nif) == propio:
             resultado.avisos.append(f"Fila {n}: Verifactu trae como NIF del proveedor el de la propia empresa ({nif}), que es el del destinatario de la factura. Se ignora y el proveedor se busca por nombre")
         clave = clave_de(nif, numero, fecha, total)
+        extra = ";".join(f"{_dinero(d[f'porcentaje_iva{k}'])} {_dinero(d[f'cuota_iva{k}'])}" for k in (2, 3) if _dinero(d[f"porcentaje_iva{k}"]) is not None)
+        datos = dict(
+            fichero=fichero, nombre=_texto(d["nombre"]), nif=nif, fecha_factura=fecha, numero_factura=numero, base=_dinero(d["base"]), porcentaje_iva=_dinero(d["porcentaje_iva"]),
+            cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra=extra, irpf_pct=_dinero(d["porcentaje_irpf"]), irpf_cuota=_dinero(d["cuota_irpf"]), ruta_pdf=_texto(d["ruta_pdf"]),
+            fecha_contable=_fecha(d["fecha_contable"]), pago_fecha=_fecha(d["pago_fecha"]), pago_concepto=_texto(d["pago_concepto"]), pago_subcuenta=_texto(d["pago_subcuenta"]),
+        )
         if clave in existentes:
-            if clave in recuperables:  # la había borrado el usuario: vuelve a la lista
-                fila = recuperables.pop(clave)
-                fila.descartada, fila.descartada_por = False, None
-                resultado.recuperadas += 1
-            else:
-                resultado.repetidas += 1
+            _releer(resultado, abiertas.pop(clave, None), datos)
             continue
         existentes.add(clave)
-        extra = ";".join(f"{_dinero(d[f'porcentaje_iva{k}'])} {_dinero(d[f'cuota_iva{k}'])}" for k in (2, 3) if _dinero(d[f"porcentaje_iva{k}"]) is not None)
-        sesion.add(FacturaTrimestre(
-            empresa_id=empresa_id, sentido="R", clave=clave, fichero=fichero, nombre=_texto(d["nombre"]), nif=nif, fecha_factura=fecha, numero_factura=numero, base=_dinero(d["base"]),
-            porcentaje_iva=_dinero(d["porcentaje_iva"]), cuota_iva=_dinero(d["cuota_iva"]), total=total, iva_extra=extra, irpf_pct=_dinero(d["porcentaje_irpf"]), irpf_cuota=_dinero(d["cuota_irpf"]), ruta_pdf=_texto(d["ruta_pdf"]), fecha_contable=_fecha(d["fecha_contable"]),
-            pago_fecha=_fecha(d["pago_fecha"]), pago_concepto=_texto(d["pago_concepto"]), pago_subcuenta=_texto(d["pago_subcuenta"]),
-        ))
+        sesion.add(FacturaTrimestre(empresa_id=empresa_id, sentido="R", clave=clave, **datos))
         resultado.nuevas += 1
     if not resultado.leidas:
         raise ErrorContable("El Excel no trae ninguna factura")

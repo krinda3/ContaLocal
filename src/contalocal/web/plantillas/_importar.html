@@ -4,6 +4,7 @@
   {% for er in errores %}<div class="aviso error" role="alert">{{ er }}</div>{% endfor %}
   <p class="suave">Elija el Excel de conciliación que genera Verifactu (una fila por factura, con su pago{{ ' o cobro' if listado.sentido == 'E' else '' }} y la ruta de su PDF).
     Se le enseñará qué se va a importar antes de grabar nada: las facturas que ya existen (mismo {{ 'proveedor' if listado.sentido == 'R' else 'cliente' }} y mismo número) no se vuelven a grabar.</p>
+  <div class="aviso warning"><strong>Aquí se contabiliza:</strong> cada factura entra con su asiento. Si lo que quiere es cuadrarlas antes con el extracto del banco, cárguelas en <a href="/e/{{ ctx.slug }}/{{ ctx.ejercicio.anio }}/{{ 'emitidas-trimestre' if listado.sentido == 'E' else 'conciliacion' }}">Trimestre → {{ 'Emitidas' if listado.sentido == 'E' else 'Recibidas' }} del trimestre</a> y no las importe aquí.</div>
   <div class="campo"><label for="fichero">Fichero Excel (.xlsx)</label><input id="fichero" name="fichero" type="file" accept=".xlsx,.xlsm"></div>
   <div class="botones-formulario">
     <button type="button" class="boton" data-cerrar-modal>Cancelar</button>
