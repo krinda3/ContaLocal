@@ -33,14 +33,15 @@ pre { background: var(--bg-elevated); border: 1px solid var(--border); border-ra
   display: flex; align-items: center; gap: 1.2rem; padding: .5rem 1.2rem;
   background: var(--bg-panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; min-height: var(--alto-barra);
 }
-.marca { font-weight: 700; font-size: 1.1rem; color: var(--pistacho); letter-spacing: .5px; }
+.marca { white-space: nowrap; font-weight: 700; font-size: 1.1rem; color: var(--pistacho); letter-spacing: .5px; }
 .marca:hover { text-decoration: none; }
+.version { font-size: .8rem; color: var(--text-secondary); margin-left: -.5rem; }
 .contexto { display: flex; align-items: center; gap: 1rem; margin-right: auto; }
 .contexto .empresa { color: var(--text-primary); font-weight: 600; }
 .selector { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-secondary); font-size: .9rem; }
 .barra #tema { margin-left: auto; }
 .contexto + #tema { margin-left: 0; }
-.marca + #tema { margin-left: auto; }
+.marca + #tema, .version + #tema { margin-left: auto; }
 
 /* ── maquetación ────────────────────────────────────────────── */
 .cuerpo { display: flex; flex: 1; min-height: 0; align-items: flex-start; }

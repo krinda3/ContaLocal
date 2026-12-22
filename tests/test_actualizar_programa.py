@@ -4,8 +4,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import re
+
 import pytest
 
+from contalocal import __version__
 from contalocal.domain.errores import ErrorContable
 from contalocal.servicios import actualizar_programa as ap
 
@@ -181,10 +184,10 @@ def cliente(tmp_path, monkeypatch):
 
 def test_el_programa_cuelga_de_la_pantalla_de_empresas_y_enseña_la_version(cliente):
     inicio = cliente.get("/").text
-    assert 'href="/programa"' in inicio and "aaa1111" in inicio and "sin comprobar todavía" in inicio.lower()
+    assert 'href="/programa"' in inicio and f"Versión {__version__}" in inicio and "sin comprobar todavía" in inicio.lower()
     t = cliente.get("/programa").text
     assert "aaa1111" in t and "Versión actual" in t and "todavía no se ha buscado" in t and ">Actualizar ahora</button>" not in t   # sin comprobar, no se ofrece actualizar
-    assert "/programa" not in cliente.get("/e/prueba/2025").text                                                          # ya no está en el menú de la empresa
+    assert cliente.get("/e/prueba/2025").text.count('href="/programa"') == 1  # no está en el menú de la empresa: sólo el número de versión de la cabecera
 
 
 def test_buscar_actualizaciones_recuerda_lo_encontrado_y_ofrece_actualizar(cliente):
@@ -226,3 +229,22 @@ def test_el_resumen_de_inicio_no_se_cae_si_git_falla(cliente, monkeypatch):
 
     monkeypatch.setattr(pantalla.ap, "disponible", roto)
     assert cliente.get("/").status_code == 200
+
+
+def test_comprobar_dice_el_numero_de_version_de_github(repos):
+    desarrollo, instalado = repos
+    carpeta = desarrollo / "src" / "contalocal"
+    carpeta.mkdir(parents=True)
+    publicar(desarrollo, "src/contalocal/__init__.py", '__version__ = "1.7"\n', "Versión 1.7")
+    assert ap.comprobar(instalado).numero == "1.7"
+
+
+def test_la_version_es_la_misma_en_el_programa_y_en_el_proyecto():
+    proyecto = (ap.RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.fullmatch(r"\d+\.\d+", __version__) and f'\nversion = "{__version__}"' in proyecto
+
+
+def test_la_version_se_ve_en_todas_las_pantallas(cliente):
+    for ruta in ("/", "/programa", "/e/prueba/2025"):
+        assert f">v{__version__}</a>" in cliente.get(ruta).text
+    assert f"Versión {__version__} · 01/11/2026" in cliente.get("/").text

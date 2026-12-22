@@ -17,7 +17,8 @@
 
 <section class="tarjeta">
   <table class="lineas"><tbody>
-    <tr><td>Versión instalada</td><td><strong>{{ version }}</strong></td></tr>
+    <tr><td>Versión instalada</td><td><strong>{{ numero }}</strong> <span class="suave">· {{ version }}</span></td></tr>
+    {% if ultima and ultima.numero %}<tr><td>Versión en GitHub</td><td><strong>{{ ultima.numero }}</strong></td></tr>{% endif %}
     {% if origen %}<tr><td>Repositorio</td><td>{{ origen }}</td></tr>{% endif %}
     {% if motivo %}
     <tr><td>Actualizar</td><td><span class="aviso aviso-amarillo">{{ motivo }}</span></td></tr>

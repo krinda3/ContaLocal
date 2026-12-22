@@ -13,6 +13,7 @@
 <body{% if ctx is defined and ctx and ctx.empresa %} data-digitos="{{ ctx.empresa.digitos_cuenta }}"{% endif %}>
   <header class="barra">
     <a class="marca" href="/">🌿 <span>ContaLocal</span></a>
+    <a class="version" href="/programa" title="Versión instalada en este equipo: pulse para buscar actualizaciones">v{{ numero_de_version }}</a>
     {% if ctx %}
     <nav class="contexto" aria-label="Empresa y ejercicio">
       <a href="/e/{{ ctx.slug }}/{{ ctx.ejercicio.anio }}" class="inicio boton plano" title="Inicio: todas las opciones de {{ ctx.empresa.nombre }}" aria-label="Inicio">

@@ -1,3 +1,4 @@
 """ContaLocal: contabilidad para pequeñas empresas."""
 
-__version__ = "0.0.1"
+# Número de versión «M.m»: M sube con los cambios grandes y m con cada tanda de correcciones o mejoras. Se cambia aquí y en `pyproject.toml`.
+__version__ = "1.0"

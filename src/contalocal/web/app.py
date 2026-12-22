@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from contalocal import __version__
 from contalocal.db.modelos import Adjunto, Asiento, DeclaracionPresentada, Ejercicio, Empresa, Factura, FacturaTrimestre, MovimientoBanco, PresentacionAeat
 from contalocal.servicios.entorno import es_ensayo
 from contalocal.domain.errores import ErrorContable
@@ -78,6 +79,7 @@ def crear_app(config: Configuracion | None = None) -> FastAPI:
     plantillas = Jinja2Templates(directory=AQUI / "plantillas")
     plantillas.env.filters["fmt"] = formatear
     plantillas.env.globals["estatico"] = _estatico
+    plantillas.env.globals["numero_de_version"] = __version__
     menu = construir_menu(app.state.listados)
     plantillas.env.globals.update(ayuda_url=ayuda.url_de_ayuda, clase_numero=_clase_numero, a_texto=a_texto_de_formulario, menu=menu, caja_de=lambda nombre: caja_de(menu, nombre))
 

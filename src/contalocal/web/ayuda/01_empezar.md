@@ -12,6 +12,10 @@ ContaLocal es el programa de contabilidad de la empresa. Lleva los asientos, las
 
 Los datos **no salen del equipo**: la dirección `127.0.0.1` es la del propio ordenador. Solo hay tres casos en que el programa se conecta a internet, y en ninguno envía datos: «Consultar la sede» en [Normativa y diseños](tema:cierre#normativa-y-disenos) (pregunta a la AEAT y al BOE si han cambiado sus diseños), «Buscar actualizaciones» y «Actualizar» en [Programa](tema:cierre#programa-y-actualizaciones) (hablan con GitHub) y la instalación.
 
+## Qué versión tengo
+
+Arriba, junto al nombre del programa, está el número de versión (por ejemplo **v1.0**): el primer número cambia con las novedades grandes y el segundo con cada tanda de correcciones o mejoras. Al pulsarlo se abre **Programa**, donde «Buscar actualizaciones» dice qué versión hay publicada. Si usa el programa en varios ordenadores, mire ese número en cada uno.
+
 ## Empresas, certificado y ejercicio
 
 - En la pantalla de inicio salen las **empresas**. Cada una tiene su propia base de datos. Al crearla (y después, en su ficha) se elige su **protección de acceso**: **sin protección** (se abre directamente) o **con certificado digital**, y entonces se abre con la **contraseña de su certificado** (el `.pfx` que se indica en la ficha). Es una barrera de pantalla para que no entre cualquiera desde ese navegador, no un cifrado de los datos: para protegerlos de verdad, cifre el disco.

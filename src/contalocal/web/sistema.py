@@ -12,6 +12,7 @@ from urllib.parse import quote, urlparse
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from contalocal import __version__
 from contalocal.domain.errores import ErrorContable
 from contalocal.servicios import actualizar_programa as ap
 from contalocal.servicios import copias as svc_copias
@@ -50,14 +51,17 @@ def resumen_para_inicio(config: Configuracion) -> dict:
     r = {"version": "", "programa": "", "programa_aviso": False, "normativa": "", "normativa_aviso": False}
     try:
         motivo = ap.disponible()
-        r["version"] = str(ap.version())
+        fecha = ap.version().fecha
+        r["version"] = f"Versión {__version__}" + (f" · {fecha}" if fecha else "")
         ultima = ap.ultima_comprobacion(config.datos)
         if motivo:
             r["programa"] = "no se puede actualizar desde aquí"
         elif not ultima:
             r["programa"] = "sin comprobar todavía"
         elif ultima["pendientes"] > 0:
-            r["programa"], r["programa_aviso"] = f"hay {ultima['pendientes']} cambio(s) nuevo(s)", True
+            nueva = ultima.get("numero")
+            que = f"la versión {nueva}" if nueva and nueva != __version__ else f"{ultima['pendientes']} cambio(s) nuevo(s)"
+            r["programa"], r["programa_aviso"] = f"hay {que}", True
         elif ultima["pendientes"] == 0:
             r["programa"] = "al día"
         else:
@@ -109,7 +113,7 @@ def registrar(app, render) -> None:
         motivo = ap.disponible()
         ultima = ap.ultima_comprobacion(config.datos)
         cuando = datetime.fromisoformat(ultima["fecha"]).strftime("%d/%m/%Y %H:%M") if ultima else ""
-        return render(request, "programa.html", ctx=None, listado=SimpleNamespace(nombre="programa"), version=ap.version(), origen="" if motivo else ap.origen(), motivo=motivo, ultima=ultima, cuando=cuando,
+        return render(request, "programa.html", ctx=None, listado=SimpleNamespace(nombre="programa"), version=ap.version(), numero=__version__, origen="" if motivo else ap.origen(), motivo=motivo, ultima=ultima, cuando=cuando,
                       empresas=[s for s in config.empresas() if (config.datos / f"{s}.sqlite").is_file()], mensaje=m, tipo=t, resultado=resultado)
 
     @app.get("/programa", response_class=HTMLResponse)

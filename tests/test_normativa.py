@@ -143,7 +143,7 @@ def test_la_auditoria_avisa_de_lo_que_toca_revisar_y_de_lo_que_ha_cambiado(confi
 def test_la_pantalla_lista_las_fuentes_y_marca_como_revisada(cliente, monkeypatch):
     inicio = cliente.get("/").text
     assert 'href="/normativa"' in inicio and "Normativa y diseños" in inicio                          # cuelga de la pantalla de empresas…
-    assert "/normativa" not in cliente.get("/e/prueba/2026").text and "/programa" not in cliente.get("/e/prueba/2026").text   # …y ya no del menú de la empresa
+    assert "/normativa" not in cliente.get("/e/prueba/2026").text and cliente.get("/e/prueba/2026").text.count('href="/programa"') == 1   # …y ya no del menú de la empresa
     tabla = cliente.get("/normativa").text
     assert "Modelo 200" in tabla and "DR200e25v102" in tabla and "Calendario del contribuyente" in tabla and "Al día" in tabla
     ficha = cliente.get("/normativa/200").text

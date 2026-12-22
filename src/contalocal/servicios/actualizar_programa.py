@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -82,10 +83,18 @@ class Comprobacion:
     cambios: list[str] = field(default_factory=list)
     adelantados: int = 0               # cambios locales que GitHub no tiene (el equipo de quien desarrolla)
     mensaje: str = ""
+    numero: str = ""                   # el número de versión que hay en GitHub
 
     @property
     def al_dia(self) -> bool:
         return self.pendientes == 0
+
+
+def numero_en_github(raiz: Path = RAIZ) -> str:
+    """El número de versión de lo último descargado con `git fetch` (vacío si no lo lleva)."""
+    cod, txt = _git(raiz, "show", f"@{{u}}:src/{Path(__file__).resolve().parents[1].name}/__init__.py")
+    m = re.search(r'^__version__ = "([^"]+)"', txt, re.MULTILINE) if cod == 0 else None
+    return m.group(1) if m else ""
 
 
 def comprobar(raiz: Path = RAIZ) -> Comprobacion:
@@ -105,7 +114,7 @@ def comprobar(raiz: Path = RAIZ) -> Comprobacion:
         _, lista = _git(raiz, "log", "--format=%h · %cd · %s", "--date=format:%d/%m/%Y", "HEAD..@{u}")
         cambios = [l for l in lista.splitlines() if l.strip()]
     mensaje = "El programa está al día." if not pendientes else f"Hay {pendientes} cambio(s) nuevo(s) en GitHub."
-    return Comprobacion(pendientes, cambios, int(adelante) if adelante.strip().isdigit() else 0, mensaje)
+    return Comprobacion(pendientes, cambios, int(adelante) if adelante.strip().isdigit() else 0, mensaje, numero_en_github(raiz))
 
 
 FICHERO_COMPROBACION = "_programa.json"  # en la carpeta de datos: lo último que se supo de GitHub, para enseñarlo sin volver a consultar
@@ -114,13 +123,13 @@ FICHERO_COMPROBACION = "_programa.json"  # en la carpeta de datos: lo último qu
 def guardar_comprobacion(carpeta_datos: Path, c: Comprobacion) -> None:
     try:
         (Path(carpeta_datos) / FICHERO_COMPROBACION).write_text(
-            json.dumps({"fecha": datetime.now().isoformat(timespec="seconds"), "pendientes": c.pendientes, "cambios": c.cambios, "mensaje": c.mensaje}, ensure_ascii=False), encoding="utf-8")
+            json.dumps({"fecha": datetime.now().isoformat(timespec="seconds"), "pendientes": c.pendientes, "cambios": c.cambios, "mensaje": c.mensaje, "numero": c.numero}, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass  # sin poder guardar, sólo se pierde el recuerdo de la última comprobación
 
 
 def ultima_comprobacion(carpeta_datos: Path) -> dict:
-    """`{"fecha", "pendientes", "cambios", "mensaje"}` de la última vez que se buscó, o `{}` si nunca."""
+    """`{"fecha", "pendientes", "cambios", "mensaje", "numero"}` de la última vez que se buscó, o `{}` si nunca."""
     try:
         d = json.loads((Path(carpeta_datos) / FICHERO_COMPROBACION).read_text(encoding="utf-8"))
         datetime.fromisoformat(d["fecha"])
