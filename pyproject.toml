@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "contalocal"
-version = "1.1"
+version = "1.2"
 description = "Contabilidad para pequeñas empresas (sustituye a Gestión MGD)"
 requires-python = ">=3.11"
 dependencies = [

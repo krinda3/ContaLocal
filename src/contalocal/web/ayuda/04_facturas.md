@@ -46,6 +46,7 @@ Las facturas con retención de IRPF (alquileres, profesionales) alimentan el [mo
 - Si cambia el nombre o el NIF de un tercero, se corrige aquí una sola vez.
 - **Correspondencias de proveedor**: cuando una factura llega con un NIF, el programa la asigna al proveedor que se «recordó» para ese NIF. Si un NIF no debe ir siempre al mismo proveedor (una cadena con parking y restaurante, por ejemplo), se borra en [Correspondencias](pantalla:correspondencias) y se elige a mano en cada factura.
 - [Facturación por cliente o proveedor](pantalla:facturacion-terceros) muestra lo facturado a cada uno en un rango de fechas. La columna «Total con IVA» es la que cuenta para el **modelo 347** (más de 3.005,06 € en el año).
+- [Retenciones de IRPF](pantalla:retenciones-irpf) acumula por proveedor lo que se le ha retenido (modelos 111 y 115) y por cliente lo que le han retenido, en el rango de fechas que elija. Sólo cuenta lo que va en facturas: las nóminas y otros apuntes a mano se ven en el Libro Mayor de la 4751 o la 473.
 
 ## Plantillas de Excel
 
