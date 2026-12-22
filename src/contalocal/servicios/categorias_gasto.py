@@ -12,6 +12,7 @@ La carga inicial se hace con reglas «proveedor → categoría» (`clasificar_fa
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from contalocal.db.modelos import (
     CategoriaGasto,
     Cuenta,
     Ejercicio,
+    Empresa,
     Factura,
     FacturaReparto,
     Tercero,
@@ -76,6 +78,57 @@ def crear_o_actualizar_categoria(sesion: Session, empresa_id: int, codigo: str, 
         c.cuenta_destino = cuenta_destino
     sesion.flush()
     return c
+
+
+def guardar_categoria(sesion: Session, empresa_id: int, categoria: CategoriaGasto | None, *, nombre: str, tipo: str, cuentas: str = "",
+                      amortizacion_anos: int | None = None) -> CategoriaGasto:
+    """Alta o cambio desde la pantalla de categorías. `cuentas`: números o principios de cuenta separados por comas; no pueden estar en dos categorías."""
+    nombre = (nombre or "").strip()
+    if not nombre:
+        raise ErrorContable("Falta el nombre de la categoría")
+    if tipo not in TIPOS:
+        raise ErrorContable("Elija un tipo de la lista")
+    if amortizacion_anos is not None and not 0 < amortizacion_anos <= 100:
+        raise ErrorContable("Los años de amortización van de 1 a 100")
+    digitos = sesion.get(Empresa, empresa_id).digitos_cuenta
+    prefijos = sorted({p for p in re.split(r"[\s,;]+", cuentas or "") if p})
+    for p in prefijos:
+        if not p.isdigit() or len(p) > digitos:
+            raise ErrorContable(f"«{p}» no es un número de cuenta ni su principio (hasta {digitos} cifras)")
+    if len(",".join(prefijos)) > 255:
+        raise ErrorContable("Son demasiadas cuentas: use su principio (por ejemplo 628)")
+    otras = [c for c in categorias_de(sesion, empresa_id) if categoria is None or c.id != categoria.id]
+    if any(normalizar(c.nombre) == normalizar(nombre) for c in otras):
+        raise ErrorContable(f"Ya existe la categoría «{nombre}»")
+    for c in otras:
+        if repetidas := set(prefijos) & set(_prefijos(c)):
+            raise ErrorContable(f"La cuenta {min(repetidas)} ya está en la categoría «{c.nombre}»")
+    if categoria is None:
+        base = re.sub(r"[^A-Z0-9]+", "_", normalizar(nombre)).strip("_")[:34] or "CATEGORIA"
+        codigo, n = base, 1
+        while categoria_por_codigo(sesion, empresa_id, codigo) is not None or codigo == SIN_CLASIFICAR:
+            n += 1
+            codigo = f"{base}_{n}"
+        categoria = CategoriaGasto(empresa_id=empresa_id, codigo=codigo, orden=max((c.orden for c in otras), default=-1) + 1)
+        sesion.add(categoria)
+    categoria.nombre, categoria.tipo, categoria.amortizacion_anos = nombre[:128], tipo, amortizacion_anos
+    categoria.cuentas = ",".join(prefijos) or None
+    sesion.flush()
+    return categoria
+
+
+def facturas_con_la_categoria(sesion: Session, categoria: CategoriaGasto) -> int:
+    """Facturas que la llevan puesta a mano, entera o en parte."""
+    puestas = set(sesion.scalars(select(Factura.id).where(Factura.categoria_gasto_id == categoria.id)))
+    repartidas = set(sesion.scalars(select(FacturaReparto.factura_id).where(FacturaReparto.categoria_gasto_id == categoria.id)))
+    return len(puestas | repartidas)
+
+
+def borrar_categoria(sesion: Session, categoria: CategoriaGasto) -> None:
+    if n := facturas_con_la_categoria(sesion, categoria):
+        raise ErrorContable(f"«{categoria.nombre}» está puesta en {n} factura(s): cámbielas antes en Facturas recibidas, con «Categoría de las marcadas…»")
+    sesion.delete(categoria)
+    sesion.flush()
 
 
 def importar_catalogo(sesion: Session, empresa_id: int, reglas: dict) -> list[str]:

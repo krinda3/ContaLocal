@@ -3,13 +3,17 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from contalocal.db.modelos import Apunte, Cuenta, Ejercicio, Empresa, Factura, FacturaIva, Tercero
+from contalocal.db.modelos import Apunte, CategoriaGasto, Cuenta, Ejercicio, Empresa, Factura, FacturaIva, Tercero
 from contalocal.db.registro import RegistroCambio, verificar
+from contalocal.db.sesion import crear_esquema, crear_motor, nueva_sesion
 from contalocal.domain.errores import ErrorContable
 from contalocal.servicios import categorias_gasto as cg
 from contalocal.servicios.facturas import grabar_factura
+from contalocal.web.app import crear_app
+from contalocal.web.config import Configuracion
 
 D = Decimal
 
@@ -291,3 +295,41 @@ def test_la_categoria_de_las_marcadas_se_cambia_en_un_ejercicio_cerrado_y_trimes
         quitar = cliente.post("/e/prueba/2025/facturas-recibidas/accion/categoria", data={"ids": str(fid), "categoria": "auto"})
         assert quitar.status_code == 200
         assert cliente.post("/e/prueba/2025/facturas-recibidas/accion/categoria", data={"ids": str(fid), "categoria": "9999"}).text.count("Elija una categoría") == 1
+
+
+def test_crear_cambiar_y_borrar_categorias_desde_la_pantalla(tmp_path):
+    (tmp_path / "bd").mkdir()
+    motor = crear_motor(tmp_path / "bd" / "prueba.sqlite")
+    crear_esquema(motor)
+    s = nueva_sesion(motor)
+    e = Empresa(codigo=1, nombre="Empresa de Prueba", nif="B12345678")
+    s.add_all([e, Ejercicio(anio=2025, fecha_inicio=date(2025, 1, 1), fecha_fin=date(2025, 12, 31), empresa=e)])
+    s.commit()
+    s.close()
+    motor.dispose()
+    cliente = TestClient(crear_app(Configuracion(datos=tmp_path / "bd", almacen=tmp_path / "almacen", copias=tmp_path / "copias")))
+    base = "/e/prueba/2025/categorias-gasto"
+    datos = {"nombre": "Electricidad", "tipo": "gasto", "cuentas": "62800001, 629"}
+    assert cliente.post(f"{base}/guardar", data=datos).status_code == 200
+    tabla = cliente.get(f"{base}/tabla").text
+    assert "Electricidad" in tabla and "62800001, 629" in tabla and "Gasto corriente" in tabla
+    assert "ya está en la categoría" in cliente.post(f"{base}/guardar", data=datos | {"nombre": "Otra", "cuentas": "629"}).text
+    assert "Ya existe la categoría" in cliente.post(f"{base}/guardar", data=datos | {"cuentas": ""}).text
+    assert "no es un número de cuenta" in cliente.post(f"{base}/guardar", data=datos | {"nombre": "Otra", "cuentas": "abc"}).text
+    s = cliente.app.state.config.sesion("prueba")
+    c = s.scalar(select(CategoriaGasto))
+    id_, codigo = c.id, c.codigo
+    s.close()
+    cliente.post(f"{base}/guardar", data={"id": str(id_), "nombre": "Luz", "tipo": "inversion", "cuentas": "628", "amortizacion_anos": "5"})
+    s = cliente.app.state.config.sesion("prueba")
+    c = s.get(CategoriaGasto, id_)
+    assert (c.nombre, c.codigo, c.tipo, c.cuentas, c.amortizacion_anos) == ("Luz", codigo, "inversion", "628", 5)
+    cg.borrar_categoria(s, c)
+    assert s.scalar(select(CategoriaGasto)) is None
+    s.close()
+
+
+def test_una_categoria_puesta_a_mano_no_se_borra(monkeypatch):
+    monkeypatch.setattr(cg, "facturas_con_la_categoria", lambda *a: 3)
+    with pytest.raises(ErrorContable, match="3 factura"):
+        cg.borrar_categoria(None, CategoriaGasto(nombre="Luz"))

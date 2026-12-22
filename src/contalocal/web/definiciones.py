@@ -453,7 +453,7 @@ def todos_los_listados() -> dict[str, Listado]:
     from contalocal.web.extractos import ListadoCuadreBancos, ListadoExtractos
     from contalocal.web.estados import ListadoBalanceOficial, ListadoBalanceSituacion, ListadoEstadoCambiosPN, ListadoPerdidasYGanancias, ListadoPyGOficial, ListadoSaldosAcumulados
     from contalocal.web.facturacion import ListadoFacturacionTerceros
-    from contalocal.web.gastos_categoria import ListadoGastosCategoria
+    from contalocal.web.gastos_categoria import ListadoCategorias, ListadoGastosCategoria
     from contalocal.web.facturas import ListadoFacturasEmitidas, ListadoFacturasRecibidas
     from contalocal.web.iva import ListadoLiquidacionesIva
     from contalocal.web.modelo111 import ListadoModelo111
@@ -471,7 +471,7 @@ def todos_los_listados() -> dict[str, Listado]:
     from contalocal.web.trimestre import ListadoTrimestre
     from contalocal.web.tesoreria import ListadoBancos, ListadoMovimientos, ListadoVencimientos
 
-    lista = [ListadoTrimestre(), ListadoFacturasRecibidas(), ListadoFacturasEmitidas(), ListadoFacturacionTerceros(), ListadoAsientos(), ListadoPlantillas(), ListadoMovimientos(), ListadoVencimientos(), ListadoBancos(), ListadoExtractos(), ListadoCuadreBancos(), ListadoConciliacion(), ListadoEmitidas(), ListadoConciliarPagos(), ListadoLineasSinFactura(), ListadoCorrespondencias(), ListadoBienes(), ListadoLibroBienes(), ListadoCuentas(), ListadoProveedores(), ListadoClientes(), ListadoDiario(), ListadoBalance(), ListadoSaldosAcumulados(), ListadoBalanceSituacion(), ListadoPerdidasYGanancias(), ListadoGastosCategoria(), ListadoBalanceOficial(), ListadoPyGOficial(), ListadoEstadoCambiosPN(), ListadoMayor(), ListadoIvaRecibidas(), ListadoIvaEmitidas(), ListadoLiquidacionesIva(), ListadoModelo303(), ListadoDeclaraciones(), ListadoModelo111(), ListadoDeclaraciones111(), ListadoModelo115(), ListadoModelo190(), ListadoDeclaraciones190(), ListadoModelo180(), ListadoModelo347(), ListadoDeclaraciones347(), ListadoModelo202(), ListadoModelo390(), ListadoModelo200(), ListadoLegalizacion(), ListadoDeposito(), ListadoSocios(), ListadoActas(), ListadoEjercicios(), ListadoAuditoria(), ListadoCopias(), ListadoRegistroCambios()]
+    lista = [ListadoTrimestre(), ListadoFacturasRecibidas(), ListadoFacturasEmitidas(), ListadoFacturacionTerceros(), ListadoAsientos(), ListadoPlantillas(), ListadoMovimientos(), ListadoVencimientos(), ListadoBancos(), ListadoExtractos(), ListadoCuadreBancos(), ListadoConciliacion(), ListadoEmitidas(), ListadoConciliarPagos(), ListadoLineasSinFactura(), ListadoCorrespondencias(), ListadoBienes(), ListadoLibroBienes(), ListadoCuentas(), ListadoProveedores(), ListadoClientes(), ListadoDiario(), ListadoBalance(), ListadoSaldosAcumulados(), ListadoBalanceSituacion(), ListadoPerdidasYGanancias(), ListadoGastosCategoria(), ListadoCategorias(), ListadoBalanceOficial(), ListadoPyGOficial(), ListadoEstadoCambiosPN(), ListadoMayor(), ListadoIvaRecibidas(), ListadoIvaEmitidas(), ListadoLiquidacionesIva(), ListadoModelo303(), ListadoDeclaraciones(), ListadoModelo111(), ListadoDeclaraciones111(), ListadoModelo115(), ListadoModelo190(), ListadoDeclaraciones190(), ListadoModelo180(), ListadoModelo347(), ListadoDeclaraciones347(), ListadoModelo202(), ListadoModelo390(), ListadoModelo200(), ListadoLegalizacion(), ListadoDeposito(), ListadoSocios(), ListadoActas(), ListadoEjercicios(), ListadoAuditoria(), ListadoCopias(), ListadoRegistroCambios()]
     return {l.nombre: l for l in lista}
 
 
@@ -516,7 +516,7 @@ CAJAS = [
     ("sociedades", "Impuesto sobre Sociedades", ["modelo-200"]),
     ("mercantil", "Registro Mercantil", ["libro-socios", "libro-actas", ("legalizacion-libros", "Legalización de libros", (), "Diario, inventario y cuentas anuales, socios y actas del ejercicio para legalizar en el Registro Mercantil con Legalia2."), ("deposito-cuentas", "Depósito de cuentas", (), "Formulario de D2 y memoria de las cuentas anuales para depositar en el Registro Mercantil con Legalia2.")]),
     ("ejercicio", "Ejercicio", ["ejercicios", "auditoria", "registro-cambios", "copias"]),
-    ("gestion", "Gestión", ["gastos-categoria", "facturacion-terceros"]),
+    ("gestion", "Gestión", ["gastos-categoria", "categorias-gasto", "facturacion-terceros"]),
 ]
 
 

@@ -28,6 +28,8 @@ Al grabar una factura, si ya hay otra con el mismo tercero, número e importe, e
 
 Cada factura recibida tiene una **categoría de análisis** (gas, electricidad, combustible, peajes, abonos, labores subcontratadas…). Es la que usa el listado [Gastos por categoría](pantalla:gastos-categoria) para ver en qué se va el dinero, año a año y por proveedor.
 
+Las categorías se crean, cambian y borran en **Gestión → Categorías de gasto**. A cada una se le pone un nombre, un tipo y las cuentas de gasto que caen en ella (el número o su principio). Una categoría puesta a mano en alguna factura no se puede borrar hasta cambiar esas facturas.
+
 - **No es una cuenta y no cambia ningún asiento.** Por eso se puede cambiar también en un **ejercicio cerrado** o con el **trimestre presentado**: no altera libros ni modelos. Cada cambio queda en el [Registro de cambios](pantalla:registro-cambios).
 - **Si la factura no tiene una categoría propia, sale sola de su cuenta de gasto**: una factura en la cuenta de electricidad cuenta como electricidad. Por eso, desde 2026, basta con elegir la cuenta de gasto correcta (la ficha del proveedor ya la propone) y no hay que hacer nada más.
 - **Para cambiarla**, marque una o varias facturas en [Facturas recibidas](pantalla:facturas-recibidas) y pulse **Categoría de las marcadas…**. La opción «la que sale de su cuenta de gasto» quita la categoría propia. Se usa sobre todo en los ejercicios cerrados, donde la cuenta ya no se puede cambiar.
