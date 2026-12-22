@@ -17,6 +17,8 @@ from contalocal.db.sesion import crear_esquema, nueva_sesion
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
 from contalocal.web.app import crear_app
 from contalocal.web.config import Configuracion
+from contalocal.web.definiciones import ListadoMayor
+from contalocal.web.listados import Fila
 from contalocal.web.tema import DARK, LIGHT
 
 D = Decimal
@@ -416,3 +418,22 @@ def test_cambiar_el_numero_de_una_cuenta_desde_el_plan_pide_confirmacion(cliente
     s = cliente.app.state.config.sesion("prueba")
     assert s.get(Cuenta, id_).codigo == "62900005"
     s.close()
+
+
+def test_al_buscar_en_el_mayor_cada_cuenta_conserva_su_total():
+    listado = ListadoMayor()
+
+    def fila(cuenta, nombre, concepto, debe=None, haber=None, clase=""):
+        return Fila(None, dict(cuenta=cuenta, nombre=nombre, fecha=None, asiento="", concepto=concepto, debe=debe, haber=haber, saldo=None), clase=clase)
+
+    filas = [
+        fila("57200001", "BANCO", "recibo ORANGE", haber=Decimal("6")), fila("57200001", "BANCO", "otra cosa", haber=Decimal("100")),
+        fila("57200001", "BANCO", "Total de la cuenta", debe=Decimal("0"), haber=Decimal("106"), clase="resumen total"),
+        fila("62900002", "ORANGE", "factura", debe=Decimal("6")), fila("62900002", "ORANGE", "Total de la cuenta", debe=Decimal("6"), haber=Decimal("0"), clase="resumen total"),
+    ]
+    vistas = [(f.valores["cuenta"], f.valores["concepto"], f.valores["haber"]) for f in listado.buscar(filas, "orange")]
+    assert vistas == [
+        ("57200001", "recibo ORANGE", Decimal("6")), ("57200001", "Total de lo encontrado", Decimal("6")),
+        ("62900002", "factura", None), ("62900002", "Total de la cuenta", Decimal("0")),
+    ]
+    assert listado.buscar(filas, "") == filas

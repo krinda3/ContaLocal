@@ -112,6 +112,10 @@ class Listado:
     def detalle(self, ctx: Contexto, id: str) -> Detalle | None:
         return None
 
+    def buscar(self, filas: list[Fila], consulta: str) -> list[Fila]:
+        """Las filas que quedan al escribir en el buscador. Un listado con totales parciales lo cambia para que no se pierdan."""
+        return filtrar(filas, self.columnas, consulta)
+
     def totales(self, filas: list[Fila]) -> dict | None:
         return None
 

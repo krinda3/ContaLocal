@@ -36,7 +36,6 @@ from contalocal.servicios.empresa import modelos_visibles
 from contalocal.web.listados import (
     Contexto,
     a_texto_de_formulario,
-    filtrar,
     leer_formulario,
     ordenar,
     tabla_de_listado,
@@ -166,7 +165,7 @@ def crear_app(config: Configuracion | None = None) -> FastAPI:
         orden, direccion = consulta.get("orden", ""), consulta.get("dir", "asc")
         if orden:  # las filas de resumen (saldo anterior, total de la cuenta) sólo tienen sentido en el orden natural
             filas = [f for f in filas if "resumen" not in f.clase]
-        filas = ordenar(filtrar(filas, listado.columnas, q), listado.columnas, orden or None, direccion == "desc")
+        filas = ordenar(listado.buscar(filas, q), listado.columnas, orden or None, direccion == "desc")
         estado = dict(q=q, orden=orden, dir=direccion, crudos=crudos, ocultas={c for c in consulta.get("ocultas", "").split(",") if c})
         return filas, params, errores, estado
 

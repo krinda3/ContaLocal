@@ -328,6 +328,28 @@ class ListadoMayor(Listado):
         nombre = ctx.sesion.scalar(select(Cuenta.nombre).where(Cuenta.empresa_id == ctx.empresa.id, Cuenta.codigo == prefijo))
         return base + (f" · cuenta {prefijo} {nombre}" if nombre else f" · cuentas que empiezan por {prefijo}")
 
+    def buscar(self, filas, consulta):
+        """Cada cuenta conserva su total: el de siempre si se ven todos sus movimientos y, si sólo algunos, el de los que se ven."""
+        if not consulta.split():
+            return filas
+        encontradas = {id(f) for f in super().buscar(filas, consulta)}
+        cuentas: dict[str, list[Fila]] = {}
+        for f in filas:
+            cuentas.setdefault(f.valores["cuenta"], []).append(f)
+        resultado = []
+        for de_la_cuenta in cuentas.values():
+            todos = [f for f in de_la_cuenta if "resumen" not in f.clase]
+            vistos = [f for f in todos if id(f) in encontradas]
+            if vistos and len(vistos) == len(todos):
+                resultado += de_la_cuenta
+            elif vistos:
+                comun = {c: vistos[0].valores[c] for c in ("cuenta", "nombre")}
+                total = dict(comun, fecha=None, asiento="", concepto="Total de lo encontrado", saldo=None, **_sumas(vistos, "debe", "haber"))
+                resultado += [*vistos, Fila(None, total, clase="resumen total")]
+            else:
+                resultado += [f for f in de_la_cuenta if id(f) in encontradas]
+        return resultado
+
     def totales(self, filas):
         movimientos = [f for f in filas if "resumen" not in f.clase]
         if not movimientos:
