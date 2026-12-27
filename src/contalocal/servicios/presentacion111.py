@@ -18,16 +18,21 @@ from sqlalchemy.orm import Session
 from contalocal.servicios.exportar import nombre_para_presentar
 from contalocal import auditoria
 from contalocal.auditoria import AVISO, ERROR, Hallazgo
-from contalocal.db.modelos import BORRADOR, DESCARTADA, GENERADA, Apunte, Asiento, Cuenta, DeclaracionPresentada, Ejercicio, PresentacionAeat, PresentacionEvento
+from contalocal.db.modelos import BORRADOR, DESCARTADA, GENERADA, PRESENTADA, SUSTITUIDA, Apunte, Asiento, Cuenta, DeclaracionPresentada, Ejercicio, PresentacionAeat, PresentacionEvento
 from contalocal.domain.errores import ErrorContable
 from contalocal.ficheros_aeat.fichero111 import CODIFICACION, DISENO_SHA256, DISENO_VERSION, Declaracion111, generar
 from contalocal.servicios.modelo111 import SUBTIPOS_QUE_NO_SON_OPERACIONES, Calculo111, calcular_111
 from contalocal.servicios.modelo303 import periodo_de_fechas
 from contalocal.servicios.entorno import exigir_base_real
 from contalocal.servicios.plazos import plazo
+from contalocal.servicios.justificante_aeat import leer_justificante
 from contalocal.servicios.presentacion303 import (
+    CSV_VALIDO,
     JUSTIFICANTE_VALIDO,
+    MAXIMO_PDF,
     NRC_VALIDO,
+    _carpeta_aeat,
+    _copiar_justificante,
     _usuario,
     hoy,
     importe_del_nrc,
@@ -48,14 +53,104 @@ def tipo_de_declaracion(resultado: Decimal, *, domiciliar: bool) -> str:
 
 
 def lo_anterior(sesion: Session, empresa_id: int, anio: int, periodo: int, tipo_presentacion: str):
-    """Para una complementaria: (declaración que se complementa, su resultado a ingresar —casilla 30—). `(None, None)` si es normal o no hay nada presentado."""
+    """Para una complementaria: (última declaración presentada del periodo, lo ya ingresado con **todas** las presentadas —suma de sus casillas 30—). `(None, None)` si es normal o no hay nada presentado."""
     if tipo_presentacion == "normal":
         return None, None
     previa = presentada_del_periodo(sesion, empresa_id, anio, periodo, MODELO)
     if previa is None:
         return None, None
-    casillas = json.loads(previa.casillas or "{}")
-    return previa, Decimal(str(casillas["30"])) if "30" in casillas else previa.resultado
+    presentadas = list(sesion.scalars(select(PresentacionAeat).where(
+        PresentacionAeat.empresa_id == empresa_id, PresentacionAeat.modelo == MODELO, PresentacionAeat.anio == anio, PresentacionAeat.periodo == f"{periodo}T",
+        PresentacionAeat.estado.in_((PRESENTADA, SUSTITUIDA)),
+    )))
+    presentadas += list(sesion.scalars(select(DeclaracionPresentada).where(
+        DeclaracionPresentada.empresa_id == empresa_id, DeclaracionPresentada.modelo == MODELO, DeclaracionPresentada.anio == anio, DeclaracionPresentada.periodo == periodo,
+    )))
+    return previa, sum((_ingresado(d) for d in presentadas), CERO)
+
+
+def _ingresado(declaracion) -> Decimal:
+    casillas = json.loads(declaracion.casillas or "{}")
+    return Decimal(str(casillas["30"])) if "30" in casillas else declaracion.resultado
+
+
+def registrar_externa_111(
+    sesion: Session, ejercicio: Ejercicio, periodo: int, raiz_almacen: Path, *, perceptores: int, percepciones: Decimal, retenciones: Decimal, ingresado: Decimal | None = None,
+    justificante: str, fecha: date | None, csv: str = "", pdf: bytes = b"", usuario: str | None = None,
+) -> PresentacionAeat:
+    """Anota un 111 presentado **fuera de este programa** (un asesor, la propia sede), con los importes que se declararon, sin generar fichero.
+
+    Es complementaria si el trimestre ya constaba presentado. `retenciones` es el total declarado (casilla 28) e `ingresado` la casilla 30: en blanco, ese total menos lo ya ingresado.
+    Como toda presentación, después no se borra.
+    """
+    exigir_base_real(sesion, ejercicio.empresa_id, "registrar la presentación")
+    empresa_id = ejercicio.empresa_id
+    previa, anterior = lo_anterior(sesion, empresa_id, ejercicio.anio, periodo, "complementaria")
+    anterior = anterior or CERO
+    justificante, csv = (justificante or "").strip(), (csv or "").strip().upper()
+    if not JUSTIFICANTE_VALIDO.fullmatch(justificante):
+        raise ErrorContable("El número de justificante son 13 dígitos")
+    if sesion.scalar(select(PresentacionAeat.id).where(PresentacionAeat.justificante == justificante).limit(1)) is not None:
+        raise ErrorContable(f"El justificante {justificante} ya está registrado en otra presentación")
+    if csv and not CSV_VALIDO.fullmatch(csv):
+        raise ErrorContable("El código seguro de verificación (CSV) son 16 caracteres, letras y números")
+    if fecha is None:
+        raise ErrorContable("Indique la fecha en que se presentó")
+    if fecha > date.today() or fecha < periodo_de_fechas(ejercicio.anio, periodo)[0]:
+        raise ErrorContable("La fecha de presentación no puede ser futura ni anterior al trimestre")
+    if ingresado is None:
+        ingresado = retenciones - anterior
+    if perceptores < 0 or percepciones < 0 or retenciones < 0:
+        raise ErrorContable("Los importes no pueden ser negativos")
+    if ingresado < 0 or ingresado > retenciones:
+        raise ErrorContable(f"El resultado a ingresar ({ingresado}) tiene que estar entre cero y las retenciones declaradas ({retenciones}). En una complementaria, las retenciones son el total, contando lo ya declarado")
+    if retenciones and not perceptores:
+        raise ErrorContable("Con retenciones tiene que haber al menos un perceptor")
+    if pdf:
+        if not pdf.startswith(b"%PDF"):
+            raise ErrorContable("El justificante debe ser un PDF")
+        if len(pdf) > MAXIMO_PDF:
+            raise ErrorContable("El PDF del justificante pesa más de 10 MB")
+        leido = leer_justificante(pdf)
+        if leido is not None:
+            if leido.modelo != MODELO or not leido.registro.startswith(f"{ejercicio.anio}{MODELO}"):
+                raise ErrorContable("El PDF es de otro modelo o de otro ejercicio")
+            if leido.justificante != justificante:
+                raise ErrorContable(f"El justificante tecleado no coincide con el del PDF ({leido.justificante})")
+    quien = usuario or _usuario()
+    for antiguo in sesion.scalars(select(PresentacionAeat).where(
+        PresentacionAeat.empresa_id == empresa_id, PresentacionAeat.modelo == MODELO, PresentacionAeat.anio == ejercicio.anio, PresentacionAeat.periodo == f"{periodo}T",
+        PresentacionAeat.estado.in_((BORRADOR, GENERADA)),
+    )):  # lo que estaba a medias se calculó sin contar con esta presentación
+        if antiguo.estado == BORRADOR:
+            sesion.delete(antiguo)
+        else:
+            antiguo.estado = DESCARTADA
+            antiguo.eventos.append(PresentacionEvento(usuario=quien, evento="descartada", detalle="Se anotó una presentación hecha fuera del programa", momento=datetime.now()))
+    casillas = {7: Decimal(perceptores), 8: percepciones, 9: retenciones, 28: retenciones, 29: -anterior, 30: ingresado}
+    p = PresentacionAeat(
+        empresa_id=empresa_id, modelo=MODELO, anio=ejercicio.anio, periodo=f"{periodo}T", estado=PRESENTADA, tipo_presentacion="normal" if previa is None else "complementaria",
+        tipo_declaracion="I" if ingresado > 0 else "N", resultado=ingresado, casillas=json.dumps({str(k): str(v) for k, v in casillas.items() if v}),
+        domiciliar=False, anterior_id=previa.id if isinstance(previa, PresentacionAeat) else None, creada_por=quien,
+        justificante=justificante, csv=csv or None, presentada_en=datetime.combine(fecha, datetime.min.time()), presentada_por=quien,
+        observaciones="Presentada fuera del programa y anotada a mano",
+    )
+    p.eventos.append(PresentacionEvento(usuario=quien, evento="presentada", detalle=f"Anotada a mano (presentada fuera del programa) · justificante {justificante} · resultado {ingresado}", momento=datetime.now()))
+    sesion.add(p)
+    sesion.flush()
+    if pdf:
+        carpeta = _carpeta_aeat(raiz_almacen, ejercicio)
+        carpeta.mkdir(parents=True, exist_ok=True)
+        ruta = carpeta / f"{p.id}_justificante_{justificante}.pdf"
+        ruta.write_bytes(pdf)
+        p.respuesta_ruta = ruta.relative_to(Path(raiz_almacen)).as_posix()
+        p.respuesta_sha256 = hashlib.sha256(pdf).hexdigest()
+        _copiar_justificante(sesion, p, pdf)
+    if isinstance(previa, PresentacionAeat):
+        previa.estado = SUSTITUIDA
+        previa.eventos.append(PresentacionEvento(usuario=quien, evento="sustituida", momento=datetime.now(), detalle=f"Complementada por la presentación {p.id} (justificante {justificante})"))
+    sesion.flush()
+    return p
 
 
 def controlar_111(

@@ -8,11 +8,12 @@
   {% if registrada %}
   <section class="bloque">
     <h3>Presentación registrada</h3>
-    <p>Justificante <strong>{{ registrada.justificante }}</strong> · CSV <strong>{{ registrada.csv }}</strong> · presentada el {{ registrada.presentada_en.strftime('%d/%m/%Y a las %H:%M') if registrada.presentada_en else '—' }}
+    <p>Justificante <strong>{{ registrada.justificante }}</strong> · CSV <strong>{{ registrada.csv or '—' }}</strong> · presentada el {{ registrada.presentada_en.strftime('%d/%m/%Y a las %H:%M') if registrada.presentada_en else '—' }}
       por {{ registrada.presentada_por or '—' }} · {{ registrada.tipo_presentacion }} · a ingresar {{ registrada.resultado | fmt('dinero') }}{% if registrada.nrc %} · NRC {{ registrada.nrc }}{% endif %}</p>
     <p>{% if registrada.respuesta_ruta %}<a href="{{ base }}/{{ registrada.id }}/justificante" target="_blank">Ver el justificante (PDF)</a>{% endif %}
       {% if registrada.fichero_ruta %} · <a href="{{ base }}/{{ registrada.id }}/fichero" download>Fichero presentado</a>{% endif %}</p>
-    <small class="suave">Diseño de registro {{ registrada.diseno_version }} · SHA-256 del fichero {{ (registrada.fichero_sha256 or '')[:16] }}…</small>
+    {% if registrada.fichero_ruta %}<small class="suave">Diseño de registro {{ registrada.diseno_version }} · SHA-256 del fichero {{ (registrada.fichero_sha256 or '')[:16] }}…</small>
+    {% else %}<small class="suave">{{ registrada.observaciones or '' }}</small>{% endif %}
   </section>
   {% endif %}
   {% if presentada %}
@@ -99,6 +100,24 @@
     <div class="campo"><label for="nrc">NRC (22 caracteres)</label>
       <input type="text" id="nrc" name="nrc" value="{{ entradas.nrc }}" maxlength="22" autocomplete="off" placeholder="sólo con ingreso: se obtiene pagando en la sede de la AEAT">
       <small class="suave">No va en el fichero: se pide al presentar. Se obtiene en la sede («Pago mediante cargo en cuenta») con el importe exacto de la casilla 30.</small></div>
+  </section>
+
+  <section class="bloque">
+    <details>
+      <summary><strong>{{ 'Se presentó una complementaria fuera de este programa' if presentada else 'Este trimestre ya se presentó fuera de este programa' }}</strong></summary>
+      <p class="suave">Anote lo que de verdad se declaró (lo tiene en el PDF de la presentación). No se genera ningún fichero ni se envía nada.{% if presentada %} Las casillas 07, 08 y 28 son los totales de la complementaria, contando lo ya declarado.{% endif %}</p>
+      <div class="campo"><label for="ext_perceptores">Perceptores (07)</label><input type="text" id="ext_perceptores" name="ext_perceptores" inputmode="numeric" autocomplete="off"></div>
+      <div class="campo"><label for="ext_percepciones">Percepciones (08)</label><input type="text" id="ext_percepciones" name="ext_percepciones" inputmode="decimal" autocomplete="off"></div>
+      <div class="campo"><label for="ext_retenciones">Retenciones declaradas (28)</label><input type="text" id="ext_retenciones" name="ext_retenciones" inputmode="decimal" autocomplete="off"></div>
+      <div class="campo"><label for="ext_ingresado">Ingresado con esta declaración (30)</label><input type="text" id="ext_ingresado" name="ext_ingresado" inputmode="decimal" autocomplete="off">
+        <small class="suave">En blanco: las retenciones{% if presentada %} menos lo ya ingresado{% endif %}.</small></div>
+      <div class="campo"><label for="ext_justificante">Nº de justificante (13 dígitos)</label><input type="text" id="ext_justificante" name="ext_justificante" inputmode="numeric" maxlength="13" autocomplete="off"></div>
+      <div class="campo"><label for="ext_fecha">Fecha de presentación</label><input type="date" id="ext_fecha" name="ext_fecha" max="{{ hoy.isoformat() }}"></div>
+      <div class="campo"><label for="ext_csv">CSV (opcional)</label><input type="text" id="ext_csv" name="ext_csv" maxlength="16" autocomplete="off"></div>
+      <div class="campo"><label for="ext_pdf">PDF de la presentación (opcional)</label><input type="file" id="ext_pdf" name="ext_pdf" accept="application/pdf"></div>
+      <button type="submit" name="accion" value="externa" class="boton" {% if cerrado %}disabled{% endif %}
+        onclick="return confirm('Quedará como presentado a la AEAT y después no se podrá borrar ni cambiar. ¿Son correctos los datos?')">Anotar como presentado</button>
+    </details>
   </section>
 
   {% if fichero %}

@@ -11,7 +11,7 @@ from contalocal.db.modelos import Cuenta, DeclaracionPresentada, Ejercicio, Empr
 from contalocal.domain.errores import ErrorContable
 from contalocal.ficheros_aeat.fichero111 import casillas_de, leer
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
-from contalocal.servicios.presentacion111 import controlar_111, crear_borrador, generar_fichero, lo_anterior, pago_del_periodo
+from contalocal.servicios.presentacion111 import controlar_111, crear_borrador, generar_fichero, lo_anterior, pago_del_periodo, registrar_externa_111
 from contalocal.servicios.presentacion303 import hay_errores, registrar_presentacion
 from contalocal.servicios.modelo111 import calcular_111
 from test_justificante_aeat import pdf_de_la_sede
@@ -160,3 +160,35 @@ def test_el_mensaje_de_un_trimestre_presentado_es_el_que_bloquea_y_no_otro_error
     sesion.flush()
     with pytest.raises(ErrorContable, match="ya está presentado"):
         crear_borrador(sesion, ej, 1)
+
+
+def anotar(sesion, ej, tmp_path, retenciones, justificante, **otros):
+    datos = dict(perceptores=1, percepciones=D("500.00"), retenciones=D(retenciones), justificante=justificante, fecha=date(2026, 4, 10))
+    return registrar_externa_111(sesion, ej, 1, tmp_path, **(datos | otros))
+
+
+def test_lo_presentado_fuera_se_anota_y_la_complementaria_solo_ingresa_la_diferencia(sesion, ej, tmp_path):
+    compra(sesion, ej, date(2026, 2, 3), retencion="22.40")
+    borrador, _ = crear_borrador(sesion, ej, 1)
+    p = anotar(sesion, ej, tmp_path, "10.00", "1112600000001")
+    assert p.estado == "presentada" and p.tipo_presentacion == "normal" and p.resultado == D("10.00") and p.fichero_ruta is None and p.justificante == "1112600000001"
+    assert not list(sesion.scalars(select(PresentacionAeat).where(PresentacionAeat.estado == "borrador")))  # el que había a medias se calculó sin contar con ella
+    assert "periodo_ya_presentado" in codigos(controlar_111(sesion, ej, 1, calcular_111(sesion, ej, 1)), ERROR)
+    c, h = crear_borrador(sesion, ej, 1, tipo_presentacion="complementaria")
+    assert c.resultado == D("12.40") and not hay_errores(h)
+    t = generar_fichero(sesion, ej, c, tmp_path).read_text(encoding="latin-1")
+    assert casillas_de(t)[28] == D("22.40") and casillas_de(t)[29] == D("-10.00") and casillas_de(t)[30] == D("12.40") and leer(t)[43] == "1112600000001"
+
+
+def test_una_segunda_complementaria_resta_lo_ingresado_en_todas(sesion, ej, tmp_path):
+    anotar(sesion, ej, tmp_path, "10.00", "1112600000001")
+    segunda = anotar(sesion, ej, tmp_path, "15.00", "1112600000002")
+    assert segunda.tipo_presentacion == "complementaria" and segunda.resultado == D("5.00")  # en blanco: el total menos lo ya ingresado
+    assert lo_anterior(sesion, ej.empresa_id, 2026, 1, "complementaria")[1] == D("15.00")
+
+
+@pytest.mark.parametrize("cambios", [dict(justificante="123"), dict(fecha=None), dict(fecha=date(2099, 1, 1)), dict(perceptores=0), dict(ingresado=D("50.00")), dict(pdf=b"no es un pdf")])
+def test_no_se_anota_con_datos_que_no_cuadran(sesion, ej, tmp_path, cambios):
+    with pytest.raises(ErrorContable):
+        registrar_externa_111(sesion, ej, 1, tmp_path, **(dict(perceptores=1, percepciones=D("500.00"), retenciones=D("10.00"), justificante="1112600000001", fecha=date(2026, 4, 10)) | cambios))
+    assert not list(sesion.scalars(select(PresentacionAeat)))

@@ -34,6 +34,10 @@ Para **guardar sin generar** use «Guardar borrador»; «Recalcular la vista» e
 
 Lo que no está presentado se puede **eliminar** («Eliminar lo que no se presentó»). Lo presentado, no: queda como registro.
 
+### Un 111 presentado fuera del programa
+
+Si un trimestre del 111 lo presentó otra persona (un asesor, o usted directamente en la sede), abra el trimestre y use **Este trimestre ya se presentó fuera de este programa**: anote los perceptores, las percepciones, las retenciones, lo ingresado, el nº de justificante y la fecha. Desde ahí el trimestre consta presentado y puede preparar su **complementaria**: el programa calcula todas las retenciones del trimestre y resta lo ya ingresado, de modo que no hay que apartar ninguna factura. Si la complementaria también se presentó fuera, anótela igual. **Revise los datos antes de anotarlos: lo presentado no se borra.**
+
 ### Qué hacer en la sede
 
 1. En la sede, el modelo, **Presentar mediante fichero**, y suba el que copió. La sede lo valida y le da errores o avisos; si hay errores, no se presenta nada.

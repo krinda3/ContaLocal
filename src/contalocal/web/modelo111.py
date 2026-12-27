@@ -27,6 +27,7 @@ from contalocal.servicios.presentacion111 import (
     generar_fichero,
     lo_anterior,
     pago_del_periodo,
+    registrar_externa_111,
 )
 from contalocal.servicios.presentacion303 import (
     eliminar_presentacion,
@@ -39,7 +40,7 @@ from contalocal.servicios.presentacion303 import (
     ruta_del_fichero,
     sin_presentar,
 )
-from contalocal.web.listados import Col, Contexto, Fila, Listado
+from contalocal.web.listados import Col, Contexto, Fila, Listado, parsear_dinero
 
 CERO = Decimal("0.00")
 ENLACES_SEDE = [
@@ -78,6 +79,15 @@ def _estado(ctx: Contexto, periodo: int) -> tuple[str, object | None]:
     if borrador is not None:
         return ("Fichero generado" if borrador.estado == GENERADA else "Borrador"), borrador
     return "Sin presentar", None
+
+
+def _importe(datos: dict, campo: str, nombre: str) -> Decimal | None:
+    if not datos.get(campo, "").strip():
+        return None
+    try:
+        return parsear_dinero(datos[campo])
+    except ValueError:
+        raise ErrorContable(f"«{nombre}» no es un importe válido") from None
 
 
 def _contenido_del_fichero(ctx: Contexto, presentacion: PresentacionAeat | None):
@@ -206,6 +216,24 @@ class ListadoModelo111(Listado):
                 if accion == "generar":
                     generar_fichero(ctx.sesion, ctx.ejercicio, borrador, ctx.config.almacen)
                     mensaje = f"Fichero generado: {borrador.fichero_nombre}"
+            elif accion == "externa":
+                if ctx.ejercicio.cerrado:
+                    raise ErrorContable("El ejercicio está cerrado")
+                fecha = None
+                if datos.get("ext_fecha"):
+                    try:
+                        fecha = date.fromisoformat(datos["ext_fecha"])
+                    except ValueError:
+                        raise ErrorContable("La fecha de presentación no es válida") from None
+                perceptores = datos.get("ext_perceptores", "").strip() or "0"
+                if not perceptores.isdigit():
+                    raise ErrorContable("Perceptores: escriba un número")
+                p = registrar_externa_111(
+                    ctx.sesion, ctx.ejercicio, periodo, ctx.config.almacen, perceptores=int(perceptores), percepciones=_importe(datos, "ext_percepciones", "Percepciones") or CERO,
+                    retenciones=_importe(datos, "ext_retenciones", "Retenciones") or CERO, ingresado=_importe(datos, "ext_ingresado", "Ingresado"), justificante=datos.get("ext_justificante", ""),
+                    fecha=fecha, csv=datos.get("ext_csv", ""), pdf=next((contenido for _, contenido in ficheros if contenido), b""),
+                )
+                mensaje = f"Anotada la presentación {p.tipo_presentacion} hecha fuera del programa: justificante {p.justificante}" + getattr(p, "aviso_copia", "")
             elif accion != "ver":
                 raise ErrorContable("Acción desconocida")
             ctx.sesion.commit()
