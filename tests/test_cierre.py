@@ -15,7 +15,9 @@ from contalocal.servicios.cierre import (
     abrir_ejercicio,
     asiento_de_cierre,
     cerrar_ejercicio,
+    diferencias_del_cierre,
     ejercicio_siguiente,
+    proponer_cierre,
     reabrir_ejercicio,
     regularizar_ingresos_gastos,
     saldos_del_ejercicio,
@@ -283,3 +285,51 @@ def test_saldos_bancarios_de_apertura_coinciden_con_el_cierre(sesion, carga_mgd)
     lineas = {a.cuenta.codigo: a.debe - a.haber for a in ap.extra.asiento.apuntes}
     for banco in sesion.scalars(select(Banco).where(Banco.clase == "B")):
         assert lineas.get(banco.cuenta.codigo, D(0)) == saldos.get(banco.cuenta.codigo, D(0))
+
+
+# ---------------------------------------------------------------------------- vista previa y cambios a mano
+
+
+def _ano_con_beneficio(sesion, emp):
+    _mov(sesion, emp, 1, date(2026, 1, 2), ("57200001", "1000"), ("10000000", "-1000"))
+    _mov(sesion, emp, 2, date(2026, 3, 1), ("43000001", "500"), ("70000000", "-500"))
+    sesion.commit()
+
+
+def _manuales(propuesta, cambiar=None):
+    cambiar = cambiar or {}
+    return [LineaManual(cambiar.get(l.cuenta, l.cuenta), "D" if l.debe else "H", l.debe or l.haber, l.texto) for l in propuesta]
+
+
+def test_la_propuesta_no_graba_nada(sesion, emp):
+    _ano_con_beneficio(sesion, emp)
+    p = proponer_cierre(sesion, emp)
+    assert set(p) == {"R", "Z", "A"} and {l.cuenta for l in p["A"]} == {"10000000", "12900000", "43000001", "57200001"}
+    assert not emp.cerrado and sesion.scalar(select(func.count()).select_from(Asiento)) == 2 and sesion.scalar(select(func.count()).select_from(Ejercicio)) == 1
+
+
+def test_se_cierra_con_la_apertura_cambiada_y_se_dice_lo_que_no_casa(sesion, emp):
+    _ano_con_beneficio(sesion, emp)
+    sesion.add(Cuenta(empresa_id=emp.empresa_id, codigo="12000000", nombre="REMANENTE"))
+    sesion.commit()
+    apertura = _manuales(proponer_cierre(sesion, emp)["A"], {"12900000": "12000000"})
+    r = cerrar_ejercicio(sesion, emp, cambios={"A": apertura}, exigir_auditoria=False)
+    assert _saldo(sesion, r.apertura.ejercicio, "12000000") == D("-500.00") and _saldo(sesion, r.apertura.ejercicio, "12900000") == 0
+    avisos = diferencias_del_cierre(sesion, emp, r.apertura)
+    assert len(avisos) == 2 and all("se abre con" in a for a in avisos)
+
+
+def test_el_cierre_y_la_apertura_siguen_a_la_regularizacion_cambiada(sesion, emp):
+    _ano_con_beneficio(sesion, emp)
+    sesion.add(Cuenta(empresa_id=emp.empresa_id, codigo="12000000", nombre="REMANENTE"))
+    sesion.commit()
+    regularizacion = _manuales(proponer_cierre(sesion, emp)["R"], {"12900000": "12000000"})
+    r = cerrar_ejercicio(sesion, emp, cambios={"R": regularizacion}, exigir_auditoria=False)
+    assert _saldo(sesion, r.apertura.ejercicio, "12000000") == D("-500.00") and diferencias_del_cierre(sesion, emp, r.apertura) == []
+
+
+def test_un_asiento_cambiado_que_no_cuadra_no_se_graba(sesion, emp):
+    _ano_con_beneficio(sesion, emp)
+    apertura = _manuales(proponer_cierre(sesion, emp)["A"])[:-1]
+    with pytest.raises(ErrorContable):
+        cerrar_ejercicio(sesion, emp, cambios={"A": apertura}, exigir_auditoria=False)

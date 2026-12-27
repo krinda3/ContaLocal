@@ -258,8 +258,66 @@ class ResultadoCierre:
     advertencias: list[str] = field(default_factory=list)
 
 
+# ------------------------------------------------------------------------------------------------ vista previa y cambios a mano
+
+
+@dataclass
+class LineaPropuesta:
+    """Un apunte de un asiento de cierre tal como se verá, para revisarlo o cambiarlo antes de aplicarlo."""
+
+    cuenta: str
+    nombre: str
+    texto: str
+    debe: Decimal = CERO
+    haber: Decimal = CERO
+    fija: bool = False  # tiene vencimientos colgando: no se cambia
+
+
+def lineas_del_asiento(sesion: Session, asiento: Asiento) -> list[LineaPropuesta]:
+    con_vencimientos = set(sesion.scalars(select(Vencimiento.apunte_id).where(Vencimiento.apunte_id.in_([a.id for a in asiento.apuntes]))))
+    return [LineaPropuesta(a.cuenta.codigo, a.cuenta.nombre, a.concepto or "", a.debe, a.haber, a.id in con_vencimientos) for a in sorted(asiento.apuntes, key=lambda a: a.orden)]
+
+
+def proponer_cierre(sesion: Session, ejercicio: Ejercicio) -> dict[str, list[LineaPropuesta]]:
+    """Los asientos que crearía el cierre, por subtipo (R regularización, Z cierre, A apertura del siguiente), **sin grabar nada**: termina con un `rollback`, así que la sesión no debe tener cambios pendientes."""
+    try:
+        r = cerrar_ejercicio(sesion, ejercicio, exigir_auditoria=False)
+        regularizacion = r.regularizacion.asiento if r.regularizacion else _buscar(sesion, ejercicio, SUBTIPO_REGULARIZACION)
+        asientos = {SUBTIPO_REGULARIZACION: regularizacion, SUBTIPO_CIERRE: r.cierre.asiento, SUBTIPO_APERTURA: r.apertura.extra.asiento}
+        return {subtipo: lineas_del_asiento(sesion, a) for subtipo, a in asientos.items() if a is not None}
+    finally:
+        sesion.rollback()
+
+
+def _sustituir(sesion: Session, ejercicio: Ejercicio, asiento: Asiento, lineas: list[LineaManual]) -> ResultadoExtra:
+    """Regraba un asiento del cierre con las líneas revisadas a mano (tiene que cuadrar)."""
+    nuevas = {l.cuenta for l in lineas if l.importe}
+    for a in lineas_del_asiento(sesion, asiento):
+        if a.fija:
+            neto = sum((l.importe if l.dh == "D" else -l.importe for l in lineas if l.cuenta == a.cuenta), CERO)
+            if a.cuenta not in nuevas or neto != a.debe - a.haber:
+                raise ErrorContable(f"La cuenta {a.cuenta} tiene vencimientos pendientes en la apertura: su importe no se puede cambiar")
+    return grabar_extra(sesion, ejercicio, fecha=asiento.fecha, texto=asiento.concepto, lineas=lineas, numero=asiento.numero, tipo=TIPO_AUTOMATICO, subtipo=asiento.subtipo)
+
+
+def _euros(importe: Decimal) -> str:
+    return f"{importe:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
+def diferencias_del_cierre(sesion: Session, ejercicio: Ejercicio, apertura: ResultadoApertura | None) -> list[str]:
+    """Lo que, tras cambiar los asientos a mano, no casa: cuentas que el cierre no deja a cero y aperturas distintas del saldo con que se cerró."""
+    avisos = [f"La cuenta {c} no queda a cero con el asiento de cierre (queda en {_euros(s)})" for c, s in sorted(saldos_del_ejercicio(sesion, ejercicio).items())]
+    if apertura is not None:
+        antes = saldos_del_ejercicio(sesion, ejercicio, excluir=(SUBTIPO_CIERRE,))
+        abierto = {a.cuenta: a.debe - a.haber for a in lineas_del_asiento(sesion, apertura.extra.asiento)}
+        for c in sorted(set(antes) | set(abierto)):
+            if antes.get(c, CERO) != abierto.get(c, CERO):
+                avisos.append(f"La cuenta {c} se abre con {_euros(abierto.get(c, CERO))} y su saldo al cerrar era {_euros(antes.get(c, CERO))}")
+    return avisos
+
+
 def cerrar_ejercicio(
-    sesion: Session, ejercicio: Ejercicio, *, abrir_siguiente: bool = True, exigir_auditoria: bool = True
+    sesion: Session, ejercicio: Ejercicio, *, abrir_siguiente: bool = True, exigir_auditoria: bool = True, cambios: dict[str, list[LineaManual]] | None = None
 ) -> ResultadoCierre:
     """Regulariza (si hace falta), cierra, abre el siguiente y marca el ejercicio como cerrado.
 
@@ -286,12 +344,21 @@ def cerrar_ejercicio(
     regularizacion = None
     if sin_regularizar:
         regularizacion = regularizar_ingresos_gastos(sesion, ejercicio)
-    cierre = asiento_de_cierre(sesion, ejercicio)
+    cambios = cambios or {}
+    if SUBTIPO_REGULARIZACION in cambios:
+        antigua = regularizacion.asiento if regularizacion else _buscar(sesion, ejercicio, SUBTIPO_REGULARIZACION)
+        if antigua is not None:
+            regularizacion = _sustituir(sesion, ejercicio, antigua, cambios[SUBTIPO_REGULARIZACION])
+    cierre = asiento_de_cierre(sesion, ejercicio)  # sale ya de la regularización revisada
+    if SUBTIPO_CIERRE in cambios:
+        cierre = _sustituir(sesion, ejercicio, cierre.asiento, cambios[SUBTIPO_CIERRE])
     pyg = _parametro(sesion, ejercicio, "PYG")
     regul = regularizacion.asiento if regularizacion else _buscar(sesion, ejercicio, SUBTIPO_REGULARIZACION)
     # El resultado del año es lo que la regularización lleva a P y G (el saldo de P y G puede arrastrar el del año anterior)
     resultado = -sum((ap.debe - ap.haber for ap in (regul.apuntes if regul else []) if ap.cuenta.codigo == pyg), CERO)
     apertura = abrir_ejercicio(sesion, ejercicio) if abrir_siguiente else None
+    if apertura is not None and SUBTIPO_APERTURA in cambios:
+        apertura.extra = _sustituir(sesion, apertura.ejercicio, apertura.extra.asiento, cambios[SUBTIPO_APERTURA])
     ejercicio.cerrado = True
     sesion.flush()
     avisos = list(apertura.advertencias) if apertura else []

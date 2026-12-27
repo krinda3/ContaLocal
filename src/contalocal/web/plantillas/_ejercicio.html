@@ -54,6 +54,51 @@
     </table>
   </section>
 
+  {% if actuales %}
+  <section class="bloque">
+    <h3>Asientos de apertura y cierre</h3>
+    {% for titulo, identificador, lineas in actuales %}
+    <details><summary><strong>{{ titulo }}</strong> · asiento {{ identificador }} ({{ lineas | length }} líneas)</summary>
+      <table class="lineas"><thead><tr><th>Cuenta</th><th>Nombre</th><th>Texto</th><th class="num">Debe</th><th class="num">Haber</th></tr></thead>
+        <tbody>{% for l in lineas %}<tr><td>{{ l.cuenta }}</td><td>{{ l.nombre }}</td><td>{{ l.texto }}</td><td class="num">{{ l.debe | fmt('dinero') if l.debe }}</td><td class="num">{{ l.haber | fmt('dinero') if l.haber }}</td></tr>{% endfor %}</tbody>
+        <tfoot><tr><td colspan="3">Total</td><td class="num">{{ lineas | sum(attribute='debe') | fmt('dinero') }}</td><td class="num">{{ lineas | sum(attribute='haber') | fmt('dinero') }}</td></tr></tfoot>
+      </table>
+    </details>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if propuesta %}
+  <section class="bloque">
+    <h3>Revisar los asientos antes de cerrar</h3>
+    <p class="suave">Todavía no se ha grabado nada. Puede cambiar cuentas, textos e importes (cada asiento tiene que cuadrar) y añadir líneas en las filas vacías. Lo que no toque se calcula solo: si cambia la regularización, el cierre y la apertura se ajustan a ella.
+      Las líneas con vencimientos no se pueden cambiar. Si luego reabre el ejercicio, los cambios se pierden.</p>
+    {% for subtipo, titulo in titulos.items() if subtipo in propuesta %}
+    <details><summary><strong>{{ titulo }}</strong> ({{ propuesta[subtipo] | length }} líneas)</summary>
+      <table class="lineas"><thead><tr><th>Cuenta</th><th>Texto</th><th class="num">Debe</th><th class="num">Haber</th></tr></thead>
+        <tbody>
+        {% for l in propuesta[subtipo] %}
+          <tr>
+            <td title="{{ l.nombre }}"><input type="text" name="l_{{ subtipo }}_cuenta" value="{{ l.cuenta }}" size="10" {% if l.fija %}readonly{% endif %}></td>
+            <td><input type="text" name="l_{{ subtipo }}_texto" value="{{ l.texto }}" maxlength="64" {% if l.fija %}readonly{% endif %}></td>
+            <td><input type="text" name="l_{{ subtipo }}_debe" value="{{ l.debe if l.debe is string else (l.debe | fmt('dinero') if l.debe else '') }}" size="12" inputmode="decimal" {% if l.fija %}readonly{% endif %}></td>
+            <td><input type="text" name="l_{{ subtipo }}_haber" value="{{ l.haber if l.haber is string else (l.haber | fmt('dinero') if l.haber else '') }}" size="12" inputmode="decimal" {% if l.fija %}readonly{% endif %}><input type="hidden" name="l_{{ subtipo }}_fija" value="{{ '1' if l.fija else '' }}"></td>
+          </tr>
+        {% endfor %}
+        {% for n in range(2) %}
+          <tr><td><input type="text" name="l_{{ subtipo }}_cuenta" size="10"></td><td><input type="text" name="l_{{ subtipo }}_texto" maxlength="64"></td><td><input type="text" name="l_{{ subtipo }}_debe" size="12" inputmode="decimal"></td><td><input type="text" name="l_{{ subtipo }}_haber" size="12" inputmode="decimal"><input type="hidden" name="l_{{ subtipo }}_fija" value=""></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% endfor %}
+    {% if diferencias %}
+    <div class="aviso warning">Con sus cambios no casa todo:<ul>{% for d in diferencias[:12] %}<li>{{ d }}</li>{% endfor %}{% if diferencias | length > 12 %}<li>… y {{ diferencias | length - 12 }} más</li>{% endif %}</ul></div>
+    <label class="inline"><input type="checkbox" name="aceptar_diferencias"> Es intencionado: cerrar así</label>
+    {% endif %}
+  </section>
+  {% endif %}
+
   {% if mensaje_cierre %}<div class="aviso info">{{ mensaje_cierre }}</div>{% endif %}
 
   <div class="botones-formulario">
@@ -62,6 +107,7 @@
       <button type="submit" name="accion" value="reabrir" class="boton peligro" onclick="return confirm('¿Reabrir el ejercicio {{ ej.anio }}? Se deshacen el asiento de cierre, la regularización de ingresos y gastos y la apertura del ejercicio siguiente.')">Reabrir el ejercicio</button>
     {% else %}
       <label class="inline"><input type="checkbox" name="abrir_siguiente" checked> Abrir el ejercicio siguiente</label>
+      <button type="submit" name="accion" value="asientos" class="boton">{{ 'Volver a calcular los asientos' if propuesta else 'Ver y editar los asientos' }}</button>
       <button type="submit" name="accion" value="cerrar" class="boton primario" {% if errores_aud %}disabled title="La auditoría tiene errores"{% endif %}
               onclick="return confirm('¿Cerrar el ejercicio {{ ej.anio }}? Ya no admitirá movimientos hasta que se reabra.')">Cerrar el ejercicio</button>
     {% endif %}

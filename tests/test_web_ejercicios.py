@@ -237,3 +237,30 @@ def test_cierre_con_los_datos_reales(tmp_path):
     assert "bloquean el cierre" in f.text
     r = cliente.post(f"{base}/guardar", data={"id": "2021", "accion": "cerrar", "abrir_siguiente": "on"})
     assert "La auditoría tiene" in r.text and "HX-Trigger" not in r.headers and subtipos("empresa_b") == []
+
+
+def _campos_revisados(html):
+    """Lo que enviaría el navegador con la revisión de asientos tal como sale."""
+    campos = {}
+    for nombre, resto in re.findall(r'<input type="(?:text|hidden)" name="(l_[RZA]_\w+)"([^>]*)>', html):
+        valor = re.search(r'value="([^"]*)"', resto)
+        campos.setdefault(nombre, []).append(valor.group(1) if valor else "")
+    return campos
+
+
+def test_se_ven_los_asientos_sin_grabar_y_se_cierra_tal_cual(cliente):
+    r = cliente.post(f"{BASE}/guardar", data={"id": "2026", "accion": "asientos"})
+    assert "Revisar los asientos antes de cerrar" in r.text and _estado(cliente)["subtipos"] == []
+    r = cliente.post(f"{BASE}/guardar", data={"id": "2026", "accion": "cerrar", "abrir_siguiente": "on"} | _campos_revisados(r.text))
+    assert _estado(cliente)["subtipos"] == [(2026, "R"), (2026, "Z"), (2027, "A")] and "Asientos de apertura y cierre" in r.text
+
+
+def test_un_cambio_que_no_casa_pide_confirmacion(cliente):
+    campos = _campos_revisados(cliente.post(f"{BASE}/guardar", data={"id": "2026", "accion": "asientos"}).text)
+    campos["l_A_cuenta"][campos["l_A_cuenta"].index("10000000")] = "12900000"
+    datos = {"id": "2026", "accion": "cerrar", "abrir_siguiente": "on"} | campos
+    r = cliente.post(f"{BASE}/guardar", data=datos)
+    assert "Es intencionado" in r.text and _estado(cliente)["ejercicios"] == {2026: False}
+    cliente.post(f"{BASE}/guardar", data=datos | {"aceptar_diferencias": "on"})
+    assert _estado(cliente)["ejercicios"] == {2026: True, 2027: False}
+

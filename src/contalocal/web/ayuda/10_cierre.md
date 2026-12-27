@@ -6,6 +6,8 @@ Esta caja (**Ejercicio**) reúne lo que garantiza que la contabilidad es correct
 
 [Cierre del ejercicio](pantalla:ejercicios) lista los ejercicios de la empresa. Doble clic en uno abre su **lista de comprobación previa al cierre**: la auditoría, el IVA, las amortizaciones y la cartera de vencimientos, más el **resultado provisional**.
 
+- **Ver y editar los asientos** (antes de cerrar) enseña la regularización, el cierre y la apertura que se van a crear, sin grabar nada. Puede cambiar cuentas, textos e importes: cada asiento tiene que cuadrar, y si algo no casa (una cuenta que no queda a cero, una apertura distinta del saldo) el programa lo dice y pide confirmación. Lo que no toque se calcula solo. Las líneas con vencimientos no se cambian. **Si reabre el ejercicio, los cambios se pierden.**
+- En la misma ficha, **Asientos de apertura y cierre** muestra los que ya existen.
 - **Cerrar el ejercicio** hace cuatro cosas: **regulariza** los ingresos y gastos (los lleva a la cuenta de pérdidas y ganancias), crea el **asiento de cierre**, **abre el ejercicio siguiente** con sus asientos de apertura (se puede desmarcar) y marca el ejercicio como cerrado.
 - **El cierre exige una auditoría sin errores.** Los avisos no lo impiden, pero conviene mirarlos.
 - Un ejercicio **cerrado no admite cambios**: facturas, asientos y banco quedan bloqueados.
