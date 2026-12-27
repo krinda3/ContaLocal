@@ -37,7 +37,7 @@ Las categorías se crean, cambian y borran en **Gestión → Categorías de gast
 
 ### Retenciones y el 111
 
-Las facturas con retención de IRPF (alquileres, profesionales) alimentan el [modelo 111](tema:modelos#modelo-111) y el [190](tema:modelos#modelo-190). Si el proveedor es un perceptor de retenciones, compruebe sus datos (NIF, clave y subclave) en [Proveedores](pantalla:proveedores).
+Las facturas con retención de IRPF (alquileres, profesionales) alimentan el [modelo 111](tema:modelos#modelo-111) y el [190](tema:modelos#modelo-190). Como **percepción** se declara la base de la factura, **sin IVA**; la compensación de agricultores y ganaderos (12 % y 10,5 %) no es IVA y sí se suma. Si el proveedor es un perceptor de retenciones, compruebe sus datos (NIF, clave y subclave) en [Proveedores](pantalla:proveedores).
 
 ## Proveedores y clientes
 

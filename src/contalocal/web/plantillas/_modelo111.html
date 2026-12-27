@@ -71,7 +71,7 @@
         <thead><tr><th>Asiento</th><th>Fecha</th><th>Perceptor</th><th>NIF</th><th class="num">Percepción</th><th class="num">Retención</th><th class="num">%</th></tr></thead>
         <tbody>{% for l in calculo.lineas %}<tr><td>{{ l.asiento }}</td><td>{{ l.fecha | fmt('fecha') }}</td><td>{{ l.perceptor }}</td><td>{{ l.nif or '—' }}</td><td class="num">{{ l.percepcion | fmt('dinero') }}</td><td class="num">{{ l.retencion | fmt('dinero') }}</td><td class="num">{{ l.porcentaje | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
       </table>
-      <small class="suave">Las retenciones salen de lo abonado a la cuenta 4751 en los asientos del trimestre; la percepción es el total devengado al perceptor (con su IVA, como se ha presentado hasta ahora).</small>
+      <small class="suave">Las retenciones salen de lo abonado a la cuenta 4751 en los asientos del trimestre; la percepción es la base de la factura, sin IVA (la compensación agraria sí cuenta).</small>
     </details>
   </section>
   {% endif %}

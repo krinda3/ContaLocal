@@ -53,7 +53,7 @@
         <thead><tr><th>NIF</th><th>Perceptor</th><th>Prov.</th><th>Clave</th><th class="num">Percepción</th><th class="num">Retención</th></tr></thead>
         <tbody>{% for p in calculo.perceptores %}<tr><td>{{ p.nif or '—' }}</td><td>{{ p.nombre }}</td><td>{{ p.provincia or '—' }}</td><td>{{ (p.clave or '—') ~ (p.subclave or '') }}</td><td class="num">{{ p.percepcion | fmt('dinero') }}</td><td class="num">{{ p.retencion | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
       </table>
-      <small class="suave">Es la suma de los cuatro 111 del año por perceptor; la percepción es el total devengado (con su IVA, como se ha presentado hasta ahora).</small>
+      <small class="suave">Es la suma de los cuatro 111 del año por perceptor; la percepción es la base de la factura, sin IVA (la compensación agraria sí cuenta).</small>
     </details>
   </section>
   {% endif %}

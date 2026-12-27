@@ -4,11 +4,12 @@ Regla seguida (la de las declaraciones presentadas hasta ahora, comprobada con `
 
 - **Retención practicada** = abono neto a las cuentas 4751 (Hacienda Pública acreedora por retenciones practicadas) en los asientos **del trimestre** que no son de apertura, cierre,
   regularización ni de liquidación de IVA, ni movimientos de banco (los pagos a Hacienda cargan la 4751 y no cuentan).
-- **Percepción** = lo devengado a favor del perceptor en ese mismo asiento antes de retener: abono neto a sus cuentas de acreedores (40 y 41) más la retención. Es lo que figura en la casilla
-  de importe de percepciones: el importe total de la factura, con su IVA (así se ha presentado hasta ahora).
+- **Percepción** = el rendimiento sobre el que se retiene. Si el asiento es el de una factura recibida: la **base imponible, sin IVA** ni recargo de equivalencia. La **compensación** del régimen
+  especial agrario (12 % y 10,5 %, o proveedor marcado como REAGP) no es IVA y **sí** forma parte de la percepción. Sin factura (apunte a mano) no se sabe qué parte es IVA: se toma lo devengado
+  a favor del perceptor antes de retener (abono neto a sus cuentas 40 y 41 más la retención).
 - **Perceptores** = cuentas de acreedor distintas en esos asientos.
-- Todo se declara como **actividades económicas, rendimientos dinerarios** (casillas 07, 08 y 09): hoy sólo hay retenciones de ese tipo (compras a agricultores al 2 %). Si aparecen nóminas, premios
-  u otras claves habrá que distinguirlas (casillas 01-03, 13-15…): el cálculo lo avisa cuando el porcentaje de retención no es el habitual.
+- Todo se declara como **actividades económicas, rendimientos dinerarios** (casillas 07, 08 y 09): profesionales, agricultores y ganaderos. Si aparecen nóminas, premios
+  u otras claves habrá que distinguirlas (casillas 01-03, 13-15…): el cálculo lo avisa cuando el porcentaje de retención no es uno de los habituales (1, 2, 7 y 15 %).
 - **28** = suma de retenciones · **29** = resultado de anteriores declaraciones (sólo en una complementaria) · **30** = resultado a ingresar = 28 − 29. Sin retenciones, el trimestre se presenta
   **negativa / sin actividad** (tipo N), que es lo habitual.
 """
@@ -22,14 +23,17 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from contalocal.db.modelos import Apunte, Asiento, Cuenta, Ejercicio, Tercero
+from contalocal.db.modelos import Apunte, Asiento, Cuenta, Ejercicio, Factura, Tercero
 from contalocal.domain.errores import ErrorContable
 from contalocal.servicios.modelo303 import periodo_de_fechas
+from contalocal.servicios.modelo390 import COMPENSACION_AGRARIA
 
 CERO = Decimal("0.00")
 SUBTIPOS_QUE_NO_SON_OPERACIONES = ("A", "P", "R", "Z")
 TIPO_TESORERIA = 3
-PORCENTAJES_HABITUALES = (Decimal("2"),)  # compras a agricultores y ganaderos
+PORCENTAJES_HABITUALES = (Decimal("1"), Decimal("2"), Decimal("7"), Decimal("15"))  # ganaderos (1 y 2), agricultores (2), profesionales nuevos (7) y profesionales (15)
+MARGEN_DE_REDONDEO = Decimal("0.02")
+TIPO_RECIBIDAS = 2  # los asientos de facturas recibidas llevan de número el de la factura
 CUENTA_DE_ALQUILERES = "621"  # arrendamientos y cánones: sus retenciones van al modelo 115 (`servicios/modelo115.py`), no al 111
 
 
@@ -53,6 +57,10 @@ class Linea111:
     def porcentaje(self) -> Decimal:
         return (self.retencion / self.percepcion * 100).quantize(Decimal("0.01")) if self.percepcion else CERO
 
+    @property
+    def porcentaje_habitual(self) -> bool:
+        return any(abs(self.percepcion * p / 100 - self.retencion) <= MARGEN_DE_REDONDEO for p in PORCENTAJES_HABITUALES)
+
 
 @dataclass
 class Calculo111:
@@ -72,6 +80,20 @@ def _dec(v) -> Decimal:
     return Decimal(v).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def factura_del_asiento(sesion: Session, asiento: Asiento) -> Factura | None:
+    if asiento.tipo != TIPO_RECIBIDAS:
+        return None
+    return sesion.scalar(select(Factura).where(Factura.ejercicio_id == asiento.ejercicio_id, Factura.sentido == "R", Factura.numero == asiento.numero))
+
+
+def base_de_retencion(factura: Factura) -> Decimal | None:
+    """Bases de la factura, más la compensación agraria (que no es IVA). `None` si la factura no tiene desglose."""
+    if not factura.ivas:
+        return None
+    reagp = bool(factura.tercero and factura.tercero.reagp)
+    return sum((i.base + (i.cuota_iva if reagp or i.pct_iva in COMPENSACION_AGRARIA else CERO) for i in factura.ivas), CERO)
+
+
 def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterior_30: Decimal | None = None) -> Calculo111:
     """Casillas del 111 del trimestre. Con `anterior_30` (resultado a ingresar de la declaración que se complementa) se rellena la casilla 29 con su signo cambiado."""
     desde, hasta = periodo_de_fechas(ejercicio.anio, periodo)
@@ -82,6 +104,7 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
             Asiento.subtipo.is_(None) | Asiento.subtipo.not_in(SUBTIPOS_QUE_NO_SON_OPERACIONES),
         ).order_by(Asiento.fecha, Asiento.tipo, Asiento.numero)
     ).all()
+    lineas_de_factura: dict[tuple[int, str], Linea111] = {}  # una factura puede repartirse en varios asientos: su base cuenta una sola vez
     for a in asientos:
         retencion = sum((ap.haber - ap.debe for ap in a.apuntes if ap.cuenta.codigo.startswith("4751")), CERO)
         if retencion <= 0:
@@ -96,12 +119,24 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
             c.avisos.append(f"El asiento {a.identificador} retiene {retencion} pero no tiene ninguna cuenta de acreedor (40 o 41): no se sabe quién es el perceptor")
             continue
         total_acreedores = sum(acreedores.values(), CERO)
+        factura = factura_del_asiento(sesion, a)
+        base = base_de_retencion(factura) if factura is not None else None
         for cuenta, neto in acreedores.items():
             parte = (retencion * neto / total_acreedores) if total_acreedores else retencion / len(acreedores)  # reparto si hay varios perceptores en el asiento
             cuenta_db = sesion.scalar(select(Cuenta).where(Cuenta.empresa_id == ejercicio.empresa_id, Cuenta.codigo == cuenta))
             tercero = sesion.scalar(select(Tercero).where(Tercero.cuenta_id == cuenta_db.id)) if cuenta_db else None
+            if base is None:
+                percepcion = neto + parte
+            else:
+                percepcion = base * (parte / retencion)
+                anterior = lineas_de_factura.get((factura.id, cuenta))
+                if anterior is not None:
+                    anterior.retencion += _dec(parte)
+                    continue
             c.lineas.append(Linea111(a.identificador, a.fecha, cuenta, (tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else cuenta), tercero.nif if tercero else None,
-                                     _dec(neto + parte), _dec(parte)))
+                                     _dec(percepcion), _dec(parte)))
+            if base is not None:
+                lineas_de_factura[(factura.id, cuenta)] = c.lineas[-1]
     retenciones = sum((l.retencion for l in c.lineas), CERO)
     if retenciones:
         c.casillas[7] = Decimal(len({l.cuenta for l in c.lineas}))
@@ -112,8 +147,8 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
         c.casillas[29] = -_dec(anterior_30)
     c.casillas[30] = _dec(retenciones + c[29])
     for l in c.lineas:
-        if l.porcentaje not in PORCENTAJES_HABITUALES:
-            c.avisos.append(f"{l.perceptor} ({l.asiento}): la retención es el {l.porcentaje} % y lo habitual aquí es el 2 %: ¿es otro tipo de rendimiento (nómina, profesional, premio…) que va a otras casillas?")
+        if not l.porcentaje_habitual:
+            c.avisos.append(f"{l.perceptor} ({l.asiento}): la retención es el {l.porcentaje} % de la percepción y lo habitual es el 1, 2, 7 o 15 %: ¿es otro tipo de rendimiento (nómina, premio…) que va a otras casillas?")
     if any(not l.nif for l in c.lineas):
         c.avisos.append("Hay perceptores sin NIF en su ficha: hará falta para el modelo 190 (resumen anual)")
     return c

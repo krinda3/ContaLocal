@@ -5,8 +5,9 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from contalocal.db.modelos import Cuenta, Ejercicio, Empresa, Tercero
+from contalocal.db.modelos import Cuenta, Ejercicio, Empresa, Factura, FacturaAjuste, FacturaIva, Tercero
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
+from contalocal.servicios.facturas import grabar_factura
 from contalocal.servicios.modelo111 import calcular_111
 
 D = Decimal
@@ -72,8 +73,8 @@ def test_el_pago_a_hacienda_la_apertura_y_el_cierre_no_cuentan_como_retencion(se
 
 
 def test_avisa_si_la_retencion_no_es_la_habitual(sesion, ej):
-    compra_a_agricultor(sesion, ej, date(2026, 11, 2), "41000132", "1000.00", "0.00", "150.00", 1)  # un 15 %: parece un profesional
-    assert any("15.00 %" in a and "2 %" in a for a in calcular_111(sesion, ej, 4).avisos)
+    compra_a_agricultor(sesion, ej, date(2026, 11, 2), "41000132", "1000.00", "0.00", "190.00", 1)  # un 19 %: no es de actividades
+    assert any("19.00 %" in a and "15 %" in a for a in calcular_111(sesion, ej, 4).avisos)
 
 
 def test_una_retencion_sin_acreedor_no_se_inventa_perceptor(sesion, ej):
@@ -86,3 +87,27 @@ def test_complementaria_resta_lo_ingresado_en_la_anterior(sesion, ej):
     compra_a_agricultor(sesion, ej, date(2026, 11, 2), "41000132", "100.00", "12.00", "2.24", 1)
     c = calcular_111(sesion, ej, 4, anterior_30=D("1.00"))
     assert (c[28], c[29], c[30]) == (D("2.24"), D("-1.00"), D("1.24"))
+
+
+def factura_recibida(sesion, ej, cuenta, base, pct, cuota, retencion, *, fecha=date(2026, 11, 5)):
+    cuentas = {c.codigo: c for c in sesion.scalars(select(Cuenta))}
+    tercero = sesion.scalars(select(Tercero).where(Tercero.cuenta_id == cuentas[cuenta].id)).one()
+    f = Factura(sentido="R", numero=0, fecha_contable=fecha, tercero_id=tercero.id, cuenta_tercero_id=cuentas[cuenta].id, cuenta_contrapartida_id=cuentas["62300000"].id,
+                total=D(base) + D(cuota) - D(retencion))
+    f.ivas.append(FacturaIva(base=D(base), pct_iva=D(pct), cuota_iva=D(cuota), cuenta_iva_id=cuentas["47200000"].id))
+    f.ajustes.append(FacturaAjuste(cuenta_id=cuentas["47510000"].id, importe=-D(retencion), contra="P"))
+    grabar_factura(sesion, ej, f)
+    return f
+
+
+@pytest.mark.parametrize("retencion", ["150.00", "70.00"])
+def test_la_percepcion_de_un_profesional_es_la_base_sin_iva(sesion, ej, retencion):
+    factura_recibida(sesion, ej, "41000132", "1000.00", "21", "210.00", retencion)
+    c = calcular_111(sesion, ej, 4)
+    assert (c[8], c[9]) == (D("1000.00"), D(retencion)) and c.avisos == []
+
+
+def test_la_compensacion_agraria_si_forma_parte_de_la_percepcion(sesion, ej):
+    factura_recibida(sesion, ej, "41000132", "865.22", "12", "103.83", "19.38")
+    c = calcular_111(sesion, ej, 4)
+    assert (c[8], c[9]) == (D("969.05"), D("19.38")) and c.avisos == []
