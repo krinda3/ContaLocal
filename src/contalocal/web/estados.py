@@ -175,6 +175,33 @@ class ListadoPyGOficial(_ListadoOficial):
     funciones = {"pymes": _pyg, "esfl": _resultados_esfl}
 
 
+class ListadoCuentasDeEstados(Listado):
+    nombre, titulo = "cuentas-de-estados", "Cuentas del Balance y de PyG"
+    descripcion = ("Qué cuentas entran en cada línea del Balance y de la cuenta de Pérdidas y ganancias oficiales del ejercicio, con lo que aporta cada una. Junto a cada línea, entre paréntesis, los comienzos de cuenta "
+                   "que recoge (con asterisco, según el signo del saldo). Arriba salen las cuentas con saldo que no entran en ninguna línea. El reparto es el del plan contable y no se cambia desde aquí.")
+    columnas = [Col("estado", "Estado", TEXTO, 1), Col("linea", "Línea", TEXTO, 5), Col("cuenta", "Cuenta", TEXTO, 1.1), Col("nombre", "Nombre de la cuenta", TEXTO, 3), Col("importe", "Importe", DINERO, 1.3)]
+
+    def filas(self, ctx, params):
+        esfl = ctx.empresa.tipo_plan != "pymes"
+        estados = (("Balance", (_balance_esfl if esfl else _balance)(ctx.sesion, ctx.ejercicio)), ("PyG", (_resultados_esfl if esfl else _pyg)(ctx.sesion, ctx.ejercicio)))
+        filas = []
+        for estado, e in estados:
+            for cuenta, nombre, saldo in e.sin_asignar:
+                filas.append(Fila(None, dict(estado=estado, linea="SIN LÍNEA: no se incluye", cuenta=cuenta, nombre=nombre, importe=saldo), clase="aviso-fila"))
+        for estado, e in estados:
+            for l in e.lineas:
+                cuentas = e.detalle.get(l.id, [])
+                if l.total or not (l.cuentas or cuentas):
+                    continue
+                prefijos = f" ({', '.join(l.cuentas)})" if l.cuentas else ""
+                filas.append(Fila(None, dict(estado=estado, linea=l.etiqueta + prefijos, importe=l.importe or None), clase="resumen"))
+                filas += [Fila(None, dict(estado=estado, linea=l.etiqueta, cuenta=c, nombre=n, importe=i)) for c, n, i in cuentas]
+        return filas
+
+    def subtitulo(self, ctx, params):
+        return f"{ctx.empresa.nombre} · {ctx.empresa.nif or ''} · ejercicio {ctx.ejercicio.anio}"
+
+
 class ListadoEstadoCambiosPN(Listado):
     nombre, titulo = "estado-cambios-pn", "Estado de cambios en el patrimonio neto (PYMES)"
     descripcion = ("Del saldo final del ejercicio anterior al saldo final de éste, con una columna por componente del patrimonio neto. «Operaciones con socios» recoge capital, prima, acciones propias, aportaciones y dividendo a cuenta; "

@@ -150,6 +150,7 @@ class LineaCalculada:
     nivel: int
     importe: Decimal | None  # None: una línea sin cuentas ni suma con nada (el modelo la imprime en blanco)
     total: bool = False
+    cuentas: tuple[str, ...] = ()  # prefijos que la alimentan
 
 
 @dataclass
@@ -157,6 +158,7 @@ class Estado:
     lineas: list[LineaCalculada]
     sin_asignar: list[tuple[str, str, Decimal]] = field(default_factory=list)  # (cuenta, nombre, saldo debe − haber)
     avisos: list[str] = field(default_factory=list)
+    detalle: dict[str, list[tuple[str, str, Decimal]]] = field(default_factory=dict)  # línea → (cuenta, nombre, lo que aporta)
 
     def importe(self, id: str) -> Decimal:
         return next((l.importe or CERO for l in self.lineas if l.id == id), CERO)
@@ -197,7 +199,7 @@ def _calcular(lineas: list[Linea], propios: dict[str, Decimal]) -> list[LineaCal
         return valores[l.id]
 
     por_id = {l.id: l for l in lineas}
-    return [LineaCalculada(l.id, l.etiqueta, l.nivel, valor(l) if (l.suma or l.cuentas or l.id in propios) else None, l.total) for l in lineas]
+    return [LineaCalculada(l.id, l.etiqueta, l.nivel, valor(l) if (l.suma or l.cuentas or l.id in propios) else None, l.total, l.cuentas) for l in lineas]
 
 
 def _saldos(sesion: Session, ejercicio: Ejercicio, hasta=None) -> dict[str, tuple[str, Decimal]]:
@@ -219,12 +221,14 @@ def balance_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas_activo: lis
     pref_a, pref_p = _prefijos(lineas_activo), _prefijos(lineas_pasivo)
     propios: dict[str, Decimal] = {}
     sin_asignar, avisos = [], []
+    detalle: dict[str, list[tuple[str, str, Decimal]]] = {}
     resultado_abierto = CERO  # lo que todavía está en los grupos 6 y 7 (antes de regularizar)
     for cuenta, (nombre, saldo) in sorted(saldos.items()):
         if saldo == 0:
             continue
         if cuenta[0] in "67":
             resultado_abierto -= saldo
+            detalle.setdefault(linea_resultado, []).append((cuenta, nombre, -saldo))
             continue
         destino = _lado_y_linea(cuenta, saldo, pref_a, pref_p)
         if destino is None:
@@ -234,6 +238,7 @@ def balance_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas_activo: lis
         importe = saldo if lado == "activo" else -saldo
         clave = id_ if lado == "activo" else "P:" + id_
         propios[clave] = propios.get(clave, CERO) + importe
+        detalle.setdefault(id_, []).append((cuenta, nombre, importe))
         if not segun_signo and (saldo < 0 if lado == "activo" else saldo > 0) and not cuenta.startswith(CONTRARIAS_POR_NATURALEZA):
             avisos.append(f"{cuenta} {nombre}: saldo {'acreedor' if saldo < 0 else 'deudor'} de {abs(saldo)} en una línea de {lado}; "
                           f"el PGC lo llevaría al {'pasivo' if lado == 'activo' else 'activo'} (se resta dentro de su línea, como el programa anterior)")
@@ -244,7 +249,7 @@ def balance_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas_activo: lis
     ta, tp = next(l.importe for l in activo if l.id == "TA"), next(l.importe for l in pasivo if l.id == "TP")
     if not sin_asignar and ta != tp:
         avisos.append(f"El activo ({ta}) y el patrimonio neto y pasivo ({tp}) no coinciden: diferencia {ta - tp}")
-    return Estado(activo + pasivo, sin_asignar, avisos)
+    return Estado(activo + pasivo, sin_asignar, avisos, detalle)
 
 
 def pyg_pymes(sesion: Session, ejercicio: Ejercicio, *, desde=None, hasta=None) -> Estado:
@@ -258,6 +263,7 @@ def resultados_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas: list[Li
     prefijos = _prefijos(lineas)
     propios: dict[str, Decimal] = {}
     sin_asignar = []
+    detalle: dict[str, list[tuple[str, str, Decimal]]] = {}
     for f in b.filas:
         if f.cuenta[0] not in "67":
             continue
@@ -269,8 +275,9 @@ def resultados_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas: list[Li
             sin_asignar.append((f.cuenta, f.nombre, saldo))
             continue
         propios[destino[0]] = propios.get(destino[0], CERO) - saldo
+        detalle.setdefault(destino[0], []).append((f.cuenta, f.nombre, -saldo))
     propios.update(extra or {})
-    estado = Estado(_calcular(lineas, propios), sin_asignar)
+    estado = Estado(_calcular(lineas, propios), sin_asignar, detalle=detalle)
     if sin_asignar:
         estado.avisos.append(f"{len(sin_asignar)} cuenta(s) con saldo no tienen línea asignada en el modelo: el resultado no incluye {sum((-s for _, _, s in sin_asignar), CERO)}")
     return estado

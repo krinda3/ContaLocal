@@ -1,12 +1,14 @@
 """Balance y PyG de PYMES: las líneas contra las cifras de los listados oficiales del programa anterior (Empresa A, ejercicio 2025)."""
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from contalocal.db.modelos import Cuenta, Ejercicio, Empresa
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
 from contalocal.servicios.cuentas_anuales import ACTIVO, PASIVO, PYG, balance_pymes, ejercicio_anterior, pyg_pymes
+from contalocal.web.estados import ListadoCuentasDeEstados
 
 D = Decimal
 
@@ -234,3 +236,20 @@ def test_la_5525_va_segun_su_signo_y_la_5523_al_grupo(sesion):
     acreedora = balance_pymes(sesion, montar(sesion, base | {"55250001": "-300.00", "55230001": "-200.00"}, anio=2025, empresa=e, extras=()))
     assert acreedora.importe("PC.II.3") == D("300.00") and acreedora.importe("PC.III") == D("200.00") and acreedora.importe("B.IV") == D("0.00")
     assert deudora.sin_asignar == [] and acreedora.sin_asignar == []
+
+
+def test_el_detalle_de_cada_linea_suma_su_importe(sesion, ej):
+    for estado in (balance_pymes(sesion, ej), pyg_pymes(sesion, ej)):
+        assert estado.detalle
+        for l in estado.lineas:
+            if l.id in estado.detalle:
+                assert sum((i for _, _, i in estado.detalle[l.id]), D("0")) == l.importe, l.id
+                assert l.cuentas or l.id == "PN.1.VII"
+
+
+def test_la_pantalla_de_cuentas_pone_cada_cuenta_bajo_su_linea(sesion, ej):
+    ctx = SimpleNamespace(sesion=sesion, ejercicio=ej, empresa=ej.empresa)
+    filas = ListadoCuentasDeEstados().filas(ctx, {})
+    lineas = {f.valores["cuenta"]: f.valores["linea"] for f in filas if f.valores.get("cuenta")}
+    assert lineas["43000001"].startswith("b) Clientes") and lineas["62900000"].startswith("7. Otros gastos") and not any("SIN LÍNEA" in f.valores["linea"] for f in filas)
+

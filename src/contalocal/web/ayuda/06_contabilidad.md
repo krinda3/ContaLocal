@@ -45,6 +45,8 @@ Hay dos clases, que no son lo mismo:
 | [Balance oficial](pantalla:balance-oficial) y [PyG oficial](pantalla:pyg-oficial) | Según el modelo de **PYMES** (o de entidades sin fines lucrativos), con las líneas del modelo y el ejercicio anterior. Las cuentas con saldo de signo contrario al de su línea se restan dentro de ella (como hacía el programa anterior) y se avisa |
 | [Estado de cambios en el patrimonio neto](pantalla:estado-cambios-pn) | Del saldo final del año anterior al del actual, con una columna por componente. «Operaciones con socios» recoge capital, prima, acciones propias, aportaciones y dividendo a cuenta; «Otras variaciones» es lo que falta (normalmente, la aplicación del resultado del año anterior) |
 
+En [Cuentas del Balance y de PyG](pantalla:cuentas-de-estados) se ve qué cuentas entran en cada línea de los dos estados oficiales y cuáles, teniendo saldo, no entran en ninguna.
+
 Los estados oficiales **no incluyen la regularización ni el cierre**: salen igual antes y después de cerrar. Son los que se usan para el modelo 200 y el depósito de cuentas.
 
 ## Liquidación del IVA

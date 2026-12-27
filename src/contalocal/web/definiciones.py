@@ -451,7 +451,7 @@ def todos_los_listados() -> dict[str, Listado]:
     from contalocal.web.conciliar_pagos import ListadoConciliarPagos
     from contalocal.web.lineas_sin_factura import ListadoLineasSinFactura
     from contalocal.web.extractos import ListadoCuadreBancos, ListadoExtractos
-    from contalocal.web.estados import ListadoBalanceOficial, ListadoBalanceSituacion, ListadoEstadoCambiosPN, ListadoPerdidasYGanancias, ListadoPyGOficial, ListadoSaldosAcumulados
+    from contalocal.web.estados import ListadoBalanceOficial, ListadoBalanceSituacion, ListadoCuentasDeEstados, ListadoEstadoCambiosPN, ListadoPerdidasYGanancias, ListadoPyGOficial, ListadoSaldosAcumulados
     from contalocal.web.facturacion import ListadoFacturacionTerceros
     from contalocal.web.gastos_categoria import ListadoCategorias, ListadoGastosCategoria
     from contalocal.web.facturas import ListadoFacturasEmitidas, ListadoFacturasRecibidas
@@ -472,7 +472,7 @@ def todos_los_listados() -> dict[str, Listado]:
     from contalocal.web.trimestre import ListadoTrimestre
     from contalocal.web.tesoreria import ListadoBancos, ListadoMovimientos, ListadoVencimientos
 
-    lista = [ListadoTrimestre(), ListadoFacturasRecibidas(), ListadoFacturasEmitidas(), ListadoFacturacionTerceros(), ListadoRetenciones(), ListadoAsientos(), ListadoPlantillas(), ListadoMovimientos(), ListadoVencimientos(), ListadoBancos(), ListadoExtractos(), ListadoCuadreBancos(), ListadoConciliacion(), ListadoEmitidas(), ListadoConciliarPagos(), ListadoLineasSinFactura(), ListadoCorrespondencias(), ListadoBienes(), ListadoLibroBienes(), ListadoCuentas(), ListadoProveedores(), ListadoClientes(), ListadoDiario(), ListadoBalance(), ListadoSaldosAcumulados(), ListadoBalanceSituacion(), ListadoPerdidasYGanancias(), ListadoGastosCategoria(), ListadoCategorias(), ListadoBalanceOficial(), ListadoPyGOficial(), ListadoEstadoCambiosPN(), ListadoMayor(), ListadoIvaRecibidas(), ListadoIvaEmitidas(), ListadoLiquidacionesIva(), ListadoModelo303(), ListadoDeclaraciones(), ListadoModelo111(), ListadoDeclaraciones111(), ListadoModelo115(), ListadoModelo190(), ListadoDeclaraciones190(), ListadoModelo180(), ListadoModelo347(), ListadoDeclaraciones347(), ListadoModelo202(), ListadoModelo390(), ListadoModelo200(), ListadoLegalizacion(), ListadoDeposito(), ListadoSocios(), ListadoActas(), ListadoEjercicios(), ListadoAuditoria(), ListadoCopias(), ListadoRegistroCambios()]
+    lista = [ListadoTrimestre(), ListadoFacturasRecibidas(), ListadoFacturasEmitidas(), ListadoFacturacionTerceros(), ListadoRetenciones(), ListadoAsientos(), ListadoPlantillas(), ListadoMovimientos(), ListadoVencimientos(), ListadoBancos(), ListadoExtractos(), ListadoCuadreBancos(), ListadoConciliacion(), ListadoEmitidas(), ListadoConciliarPagos(), ListadoLineasSinFactura(), ListadoCorrespondencias(), ListadoBienes(), ListadoLibroBienes(), ListadoCuentas(), ListadoProveedores(), ListadoClientes(), ListadoDiario(), ListadoBalance(), ListadoSaldosAcumulados(), ListadoBalanceSituacion(), ListadoPerdidasYGanancias(), ListadoGastosCategoria(), ListadoCategorias(), ListadoBalanceOficial(), ListadoPyGOficial(), ListadoCuentasDeEstados(), ListadoEstadoCambiosPN(), ListadoMayor(), ListadoIvaRecibidas(), ListadoIvaEmitidas(), ListadoLiquidacionesIva(), ListadoModelo303(), ListadoDeclaraciones(), ListadoModelo111(), ListadoDeclaraciones111(), ListadoModelo115(), ListadoModelo190(), ListadoDeclaraciones190(), ListadoModelo180(), ListadoModelo347(), ListadoDeclaraciones347(), ListadoModelo202(), ListadoModelo390(), ListadoModelo200(), ListadoLegalizacion(), ListadoDeposito(), ListadoSocios(), ListadoActas(), ListadoEjercicios(), ListadoAuditoria(), ListadoCopias(), ListadoRegistroCambios()]
     return {l.nombre: l for l in lista}
 
 
@@ -503,7 +503,7 @@ CAJAS = [
     ("asientos", "Asientos", ["asientos", "plantillas"]),
     ("inmovilizado", "Inmovilizado", ["bienes", "bienes-iva"]),
     ("datos", "Datos", ["cuentas", "proveedores", "clientes"]),
-    ("listados", "Listados", ["diario", "mayor", "balance", "saldos-acumulados", "iva-recibidas", "iva-emitidas", "balance-situacion", "perdidas-ganancias", "balance-oficial", "pyg-oficial",
+    ("listados", "Listados", ["diario", "mayor", "balance", "saldos-acumulados", "iva-recibidas", "iva-emitidas", "balance-situacion", "perdidas-ganancias", "balance-oficial", "pyg-oficial", "cuentas-de-estados",
                               "estado-cambios-pn"]),
     ("liquidaciones", "Liquidaciones", [
         ("liquidacion-iva", "Liquidación del IVA (asiento)", (), None),
