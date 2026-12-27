@@ -8,6 +8,8 @@ from sqlalchemy import select
 from contalocal.db.modelos import Cuenta, Ejercicio, Empresa, Factura, FacturaAjuste, FacturaIva, Tercero
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
 from contalocal.servicios.facturas import grabar_factura
+from contalocal.servicios.modelo190 import calcular_190
+from contalocal.servicios.presentacion190 import controlar_190
 from contalocal.servicios.modelo111 import calcular_111
 from contalocal.servicios.modelo115 import calcular_115
 from contalocal.servicios.modelo190 import calcular_190
@@ -152,3 +154,40 @@ def test_la_rectificativa_de_un_alquiler_resta_en_el_115_y_no_en_el_111(sesion, 
     assert (c[1], c[2], c[3]) == (D("1"), D("900.00"), D("171.00"))
     assert calcular_111(sesion, ej, 4).lineas == []
 
+
+def nomina(sesion, ej, trabajadores, *, bruto, retencion, ss="63.50", tipo=4, numero=900):
+    """Asiento de nómina; `trabajadores` es {subcuenta 465: líquido}."""
+    for codigo in ("64000000", "47600000", *trabajadores):
+        if not sesion.scalar(select(Cuenta).where(Cuenta.codigo == codigo)):
+            sesion.add(Cuenta(empresa_id=ej.empresa_id, codigo=codigo, nombre=codigo))
+    sesion.flush()
+    lineas = [("64000000", bruto), ("47600000", f"-{ss}"), *((c, f"-{l}") for c, l in trabajadores.items())]
+    if D(retencion):
+        lineas.append(("47510000", f"-{retencion}"))
+    return asiento(sesion, ej, date(2026, 11, 30), lineas, tipo=tipo, numero=numero)
+
+
+def test_las_nominas_van_a_rendimientos_del_trabajo(sesion, ej):
+    nomina(sesion, ej, {"46500001": "1200.00", "46500002": "1136.50"}, bruto="2600.00", retencion="200.00")
+    compra_a_agricultor(sesion, ej, date(2026, 11, 2), "41000132", "100.00", "12.00", "2.24", 1)
+    c = calcular_111(sesion, ej, 4)
+    assert (c[1], c[2], c[3]) == (2, D("2600.00"), D("200.00")) and (c[7], c[8], c[9]) == (1, D("112.00"), D("2.24"))
+    assert c[28] == c[30] == D("202.24") and c.avisos == []
+
+
+def test_una_nomina_sin_retencion_tambien_cuenta(sesion, ej):
+    nomina(sesion, ej, {"46500001": "936.50"}, bruto="1000.00", retencion="0")
+    c = calcular_111(sesion, ej, 4)
+    assert (c[1], c[2], c[3], c[30]) == (1, D("1000.00"), D("0.00"), D("0.00"))
+
+
+def test_avisa_si_la_nomina_no_distingue_trabajadores(sesion, ej):
+    nomina(sesion, ej, {"46500000": "836.50"}, bruto="1000.00", retencion="100.00")
+    assert any("casilla 01" in a for a in calcular_111(sesion, ej, 4).avisos)
+
+
+def test_las_nominas_no_entran_en_el_190_y_se_avisa(sesion, ej):
+    nomina(sesion, ej, {"46500001": "836.50"}, bruto="1000.00", retencion="100.00")
+    c = calcular_190(sesion, ej)
+    assert c.perceptores == [] and c.nominas == D("1000.00") and any("clave A" in a for a in c.avisos)
+    assert "nominas_sin_implementar" in {h.codigo for h in controlar_190(sesion, ej, c)}

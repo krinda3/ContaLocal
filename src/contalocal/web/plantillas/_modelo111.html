@@ -36,8 +36,8 @@
 
   {% if calculo %}
   <section class="bloque totales-factura">
-    <div><span class="suave">Perceptores (07)</span><strong>{{ calculo[7] | int }}</strong></div>
-    <div><span class="suave">Percepciones (08)</span><strong>{{ calculo[8] | fmt('dinero') }}</strong></div>
+    <div><span class="suave">Perceptores (01 + 07)</span><strong>{{ (calculo[1] + calculo[7]) | int }}</strong></div>
+    <div><span class="suave">Percepciones (02 + 08)</span><strong>{{ (calculo[2] + calculo[8]) | fmt('dinero') }}</strong></div>
     <div><span class="suave">Retenciones (28)</span><strong>{{ calculo[28] | fmt('dinero') }}</strong></div>
     <div><span class="suave">A ingresar (30)</span><strong>{{ calculo[30] | fmt('dinero') }}</strong></div>
   </section>
@@ -72,7 +72,7 @@
         <thead><tr><th>Asiento</th><th>Fecha</th><th>Perceptor</th><th>NIF</th><th class="num">Percepción</th><th class="num">Retención</th><th class="num">%</th></tr></thead>
         <tbody>{% for l in calculo.lineas %}<tr><td>{{ l.asiento }}</td><td>{{ l.fecha | fmt('fecha') }}</td><td>{{ l.perceptor }}</td><td>{{ l.nif or '—' }}</td><td class="num">{{ l.percepcion | fmt('dinero') }}</td><td class="num">{{ l.retencion | fmt('dinero') }}</td><td class="num">{{ l.porcentaje | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
       </table>
-      <small class="suave">Las retenciones salen de lo abonado a la cuenta 4751 en los asientos del trimestre; la percepción es la base de la factura, sin IVA (la compensación agraria sí cuenta).</small>
+      <small class="suave">Las retenciones salen de lo abonado a la cuenta 4751 en los asientos del trimestre; la percepción es la base de la factura, sin IVA (la compensación agraria sí cuenta). En las nóminas (asientos con la cuenta 640) es el sueldo bruto y van a las casillas 01-03.</small>
     </details>
   </section>
   {% endif %}
@@ -105,12 +105,17 @@
   <section class="bloque">
     <details>
       <summary><strong>{{ 'Se presentó una complementaria fuera de este programa' if presentada else 'Este trimestre ya se presentó fuera de este programa' }}</strong></summary>
-      <p class="suave">Anote lo que de verdad se declaró (lo tiene en el PDF de la presentación). No se genera ningún fichero ni se envía nada.{% if presentada %} Las casillas 07, 08 y 28 son los totales de la complementaria, contando lo ya declarado.{% endif %}</p>
+      <p class="suave">Anote lo que de verdad se declaró (lo tiene en el PDF de la presentación). No se genera ningún fichero ni se envía nada.{% if presentada %} Los perceptores, percepciones y retenciones son los totales de la complementaria, contando lo ya declarado.{% endif %}</p>
+      <p><strong>Nóminas (rendimientos del trabajo)</strong></p>
+      <div class="campo"><label for="ext_perceptores_trabajo">Perceptores (01)</label><input type="text" id="ext_perceptores_trabajo" name="ext_perceptores_trabajo" inputmode="numeric" autocomplete="off"></div>
+      <div class="campo"><label for="ext_percepciones_trabajo">Percepciones (02)</label><input type="text" id="ext_percepciones_trabajo" name="ext_percepciones_trabajo" inputmode="decimal" autocomplete="off"></div>
+      <div class="campo"><label for="ext_retenciones_trabajo">Retenciones (03)</label><input type="text" id="ext_retenciones_trabajo" name="ext_retenciones_trabajo" inputmode="decimal" autocomplete="off"></div>
+      <p><strong>Actividades económicas (profesionales, agricultores…)</strong></p>
       <div class="campo"><label for="ext_perceptores">Perceptores (07)</label><input type="text" id="ext_perceptores" name="ext_perceptores" inputmode="numeric" autocomplete="off"></div>
       <div class="campo"><label for="ext_percepciones">Percepciones (08)</label><input type="text" id="ext_percepciones" name="ext_percepciones" inputmode="decimal" autocomplete="off"></div>
-      <div class="campo"><label for="ext_retenciones">Retenciones declaradas (28)</label><input type="text" id="ext_retenciones" name="ext_retenciones" inputmode="decimal" autocomplete="off"></div>
+      <div class="campo"><label for="ext_retenciones">Retenciones (09)</label><input type="text" id="ext_retenciones" name="ext_retenciones" inputmode="decimal" autocomplete="off"></div>
       <div class="campo"><label for="ext_ingresado">Ingresado con esta declaración (30)</label><input type="text" id="ext_ingresado" name="ext_ingresado" inputmode="decimal" autocomplete="off">
-        <small class="suave">En blanco: las retenciones{% if presentada %} menos lo ya ingresado{% endif %}.</small></div>
+        <small class="suave">En blanco: la suma de las retenciones{% if presentada %} menos lo ya ingresado{% endif %}.</small></div>
       <div class="campo"><label for="ext_justificante">Nº de justificante (13 dígitos)</label><input type="text" id="ext_justificante" name="ext_justificante" inputmode="numeric" maxlength="13" autocomplete="off"></div>
       <div class="campo"><label for="ext_fecha">Fecha de presentación</label><input type="date" id="ext_fecha" name="ext_fecha" max="{{ hoy.isoformat() }}"></div>
       <div class="campo"><label for="ext_csv">CSV (opcional)</label><input type="text" id="ext_csv" name="ext_csv" maxlength="16" autocomplete="off"></div>

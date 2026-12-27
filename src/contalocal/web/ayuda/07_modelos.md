@@ -34,6 +34,19 @@ Para **guardar sin generar** use «Guardar borrador»; «Recalcular la vista» e
 
 Lo que no está presentado se puede **eliminar** («Eliminar lo que no se presentó»). Lo presentado, no: queda como registro.
 
+### Las nóminas en el 111
+
+El programa reconoce una nómina por el asiento que carga la **640** (sueldos y salarios). Contabilícela así, como asiento manual:
+
+| Cuenta | Debe | Haber |
+|---|---|---|
+| 640 Sueldos y salarios | sueldo bruto | |
+| 4751 Retenciones de IRPF | | la retención |
+| 476 Seguridad Social | | la cuota del trabajador |
+| 465 Remuneraciones pendientes de pago | | el líquido |
+
+Use **una subcuenta 465 por trabajador**: así se cuentan bien los perceptores de la casilla 01. Las nóminas van a las casillas 01-03, también las que no llevan retención. Si la empresa paga además su cuota de Seguridad Social (642), no cuenta como percepción. Cuente cada sueldo una sola vez en la 640: un asiento que solo reconozca un gasto sin pagarlo (por ejemplo, la provisión de una paga extra) también se sumaría como percepción del trimestre. **El 190 todavía no incluye las nóminas**: avisa y no genera el fichero.
+
 ### Un 111 presentado fuera del programa
 
 Si un trimestre del 111 lo presentó otra persona (un asesor, o usted directamente en la sede), abra el trimestre y use **Este trimestre ya se presentó fuera de este programa**: anote los perceptores, las percepciones, las retenciones, lo ingresado, el nº de justificante y la fecha. Desde ahí el trimestre consta presentado y puede preparar su **complementaria**: el programa calcula todas las retenciones del trimestre y resta lo ya ingresado, de modo que no hay que apartar ninguna factura. Si la complementaria también se presentó fuera, anótela igual. **Revise los datos antes de anotarlos: lo presentado no se borra.**

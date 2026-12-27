@@ -9,10 +9,12 @@ Regla seguida (la de las declaraciones presentadas hasta ahora, comprobada con `
   a favor del perceptor antes de retener (abono neto a sus cuentas 40 y 41 más la retención).
 - **Rectificativas**: la retención negativa de una factura recibida **resta** en su trimestre (un abono a la 4751 a mano no: sería el pago a Hacienda). Si en el trimestre se resta más de lo retenido,
   las casillas salen a cero y se avisa: el 111 no admite importes negativos.
+- **Nóminas** (rendimientos del trabajo, casillas 01-03): el asiento que carga la **640** (sueldos). La percepción es el sueldo **bruto** cargado a la 640; la retención, lo abonado a la 4751; cada subcuenta
+  **465** (remuneraciones pendientes de pago) es un trabajador. Cuentan también las nóminas sin retención (son rentas sujetas) y las pagadas en un movimiento de banco.
 - **Perceptores** = cuentas de acreedor distintas en esos asientos, sin contar las que quedan a cero.
-- Todo se declara como **actividades económicas, rendimientos dinerarios** (casillas 07, 08 y 09): profesionales, agricultores y ganaderos. Si aparecen nóminas, premios
-  u otras claves habrá que distinguirlas (casillas 01-03, 13-15…): el cálculo lo avisa cuando el porcentaje de retención no es uno de los habituales (1, 2, 7 y 15 %).
-- **28** = suma de retenciones · **29** = resultado de anteriores declaraciones (sólo en una complementaria) · **30** = resultado a ingresar = 28 − 29. Sin retenciones, el trimestre se presenta
+- Lo demás se declara como **actividades económicas, rendimientos dinerarios** (casillas 07, 08 y 09): profesionales, agricultores y ganaderos. Si aparecen premios
+  u otras claves habrá que distinguirlas (casillas 13-15…): el cálculo lo avisa cuando el porcentaje de retención no es uno de los habituales (1, 2, 7 y 15 %).
+- **28** = suma de retenciones (03 + 09) · **29** = resultado de anteriores declaraciones (sólo en una complementaria) · **30** = resultado a ingresar = 28 − 29. Sin retenciones, el trimestre se presenta
   **negativa / sin actividad** (tipo N), que es lo habitual.
 """
 from __future__ import annotations
@@ -36,7 +38,13 @@ TIPO_TESORERIA = 3
 PORCENTAJES_HABITUALES = (Decimal("1"), Decimal("2"), Decimal("7"), Decimal("15"))  # ganaderos (1 y 2), agricultores (2), profesionales nuevos (7) y profesionales (15)
 MARGEN_DE_REDONDEO = Decimal("0.02")
 TIPO_RECIBIDAS = 2  # los asientos de facturas recibidas llevan de número el de la factura
+CUENTA_DE_SUELDOS = "640"
+CUENTA_DE_PAGO_DE_NOMINA = "465"  # una subcuenta por trabajador
 CUENTA_DE_ALQUILERES = "621"  # arrendamientos y cánones: sus retenciones van al modelo 115 (`servicios/modelo115.py`), no al 111
+
+
+def es_nomina(asiento) -> bool:
+    return any(ap.cuenta.codigo.startswith(CUENTA_DE_SUELDOS) and ap.debe != ap.haber for ap in asiento.apuntes)
 
 
 def es_de_alquiler(asiento) -> bool:
@@ -54,6 +62,7 @@ class Linea111:
     nif: str | None
     percepcion: Decimal
     retencion: Decimal
+    trabajo: bool = False  # nómina: casillas 01-03
 
     @property
     def porcentaje(self) -> Decimal:
@@ -100,7 +109,7 @@ def perceptores_con_importe(lineas) -> set[str]:
     """Cuentas cuya retención no queda a cero (una factura anulada por su rectificativa no hace perceptor)."""
     netos: dict[str, Decimal] = defaultdict(lambda: CERO)
     for l in lineas:
-        netos[l.cuenta] += l.retencion
+        netos[l.cuenta] += l.percepcion if getattr(l, "trabajo", False) else l.retencion  # una nómina sin retención también hace perceptor
     return {cuenta for cuenta, neto in netos.items() if neto}
 
 
@@ -109,19 +118,48 @@ def aviso_de_negativo(modelo: str, importe: Decimal) -> str:
             "la rectificación de la declaración en que se ingresó (consúltelo con su asesor)")
 
 
+def lineas_de_nomina(sesion: Session, ejercicio: Ejercicio, asiento: Asiento, retencion: Decimal) -> list[Linea111]:
+    """Una línea por trabajador (subcuenta 465) del asiento de nómina; con varios, bruto y retención se reparten según lo que se abona a cada uno."""
+    bruto = sum((ap.debe - ap.haber for ap in asiento.apuntes if ap.cuenta.codigo.startswith(CUENTA_DE_SUELDOS)), CERO)
+    netos: dict[str, Decimal] = defaultdict(lambda: CERO)
+    for ap in asiento.apuntes:
+        if ap.cuenta.codigo.startswith(CUENTA_DE_PAGO_DE_NOMINA):
+            netos[ap.cuenta.codigo] += ap.haber - ap.debe
+    netos = {c: n for c, n in netos.items() if n} or {"": Decimal(1)}
+    total, resto_bruto, resto_retencion = sum(netos.values(), CERO), _dec(bruto), _dec(retencion)
+    lineas = []
+    for i, (cuenta, neto) in enumerate(netos.items()):
+        ultimo = i == len(netos) - 1 or not total
+        parte_bruto = resto_bruto if ultimo else _dec(bruto * neto / total)
+        parte_retencion = resto_retencion if ultimo else _dec(retencion * neto / total)
+        resto_bruto, resto_retencion = resto_bruto - parte_bruto, resto_retencion - parte_retencion
+        cuenta_db = sesion.scalar(select(Cuenta).where(Cuenta.empresa_id == ejercicio.empresa_id, Cuenta.codigo == cuenta)) if cuenta else None
+        tercero = sesion.scalar(select(Tercero).where(Tercero.cuenta_id == cuenta_db.id)) if cuenta_db else None
+        nombre = tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else "(sin subcuenta 465)"
+        lineas.append(Linea111(asiento.identificador, asiento.fecha, cuenta, nombre, tercero.nif if tercero else None, parte_bruto, parte_retencion, trabajo=True))
+        if not total:
+            break
+    return lineas
+
+
 def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterior_30: Decimal | None = None) -> Calculo111:
     """Casillas del 111 del trimestre. Con `anterior_30` (resultado a ingresar de la declaración que se complementa) se rellena la casilla 29 con su signo cambiado."""
     desde, hasta = periodo_de_fechas(ejercicio.anio, periodo)
     c = Calculo111(ejercicio.anio, periodo, desde, hasta)
     asientos = sesion.scalars(
         select(Asiento).where(
-            Asiento.ejercicio_id == ejercicio.id, Asiento.fecha >= desde, Asiento.fecha <= hasta, Asiento.tipo != TIPO_TESORERIA,
+            Asiento.ejercicio_id == ejercicio.id, Asiento.fecha >= desde, Asiento.fecha <= hasta,
             Asiento.subtipo.is_(None) | Asiento.subtipo.not_in(SUBTIPOS_QUE_NO_SON_OPERACIONES),
         ).order_by(Asiento.fecha, Asiento.tipo, Asiento.numero)
     ).all()
     lineas_de_factura: dict[tuple[int, str], Linea111] = {}  # una factura puede repartirse en varios asientos: su base cuenta una sola vez
     for a in asientos:
         retencion = sum((ap.haber - ap.debe for ap in a.apuntes if ap.cuenta.codigo.startswith("4751")), CERO)
+        if es_nomina(a):
+            c.lineas += lineas_de_nomina(sesion, ejercicio, a, retencion)
+            continue
+        if a.tipo == TIPO_TESORERIA:  # un movimiento de banco sólo cuenta si es una nómina
+            continue
         if not retencion or (retencion < 0 and factura_del_asiento(sesion, a) is None):  # en negativo sólo restan las rectificativas, no los pagos
             continue
         if es_de_alquiler(a):  # retención de un alquiler: va al 115
@@ -152,21 +190,29 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
                                      _dec(percepcion), _dec(parte)))
             if base is not None:
                 lineas_de_factura[(factura.id, cuenta)] = c.lineas[-1]
-    retenciones = sum((l.retencion for l in c.lineas), CERO)
-    if retenciones < 0:
-        c.avisos.append(aviso_de_negativo("111", -retenciones))
-        retenciones = CERO
-    if retenciones:
-        c.casillas[7] = Decimal(len(perceptores_con_importe(c.lineas)))
-        c.casillas[8] = sum((l.percepcion for l in c.lineas), CERO)
-        c.casillas[9] = retenciones
+    retenciones = CERO
+    for trabajo, (perceptores, percepciones, retenido) in ((True, (1, 2, 3)), (False, (7, 8, 9))):
+        lineas = [l for l in c.lineas if l.trabajo is trabajo]
+        importe = sum((l.retencion for l in lineas), CERO)
+        if importe < 0:
+            c.avisos.append(aviso_de_negativo("111", -importe))
+            continue
+        percibido = sum((l.percepcion for l in lineas), CERO)
+        if not (importe or (trabajo and percibido > 0)):
+            continue
+        c.casillas[perceptores] = Decimal(len(perceptores_con_importe(lineas)))
+        c.casillas[percepciones] = percibido
+        c.casillas[retenido] = importe
+        retenciones += importe
     c.casillas[28] = retenciones
     if anterior_30 is not None and anterior_30:
         c.casillas[29] = -_dec(anterior_30)
     c.casillas[30] = _dec(retenciones + c[29])
+    if any(l.trabajo and l.cuenta in ("", "46500000") for l in c.lineas):
+        c.avisos.append("Hay nóminas sin una subcuenta 465 por trabajador: compruebe el número de perceptores de la casilla 01")
     for l in c.lineas:
-        if not l.porcentaje_habitual:
+        if not l.trabajo and not l.porcentaje_habitual:
             c.avisos.append(f"{l.perceptor} ({l.asiento}): la retención es el {l.porcentaje} % de la percepción y lo habitual es el 1, 2, 7 o 15 %: ¿es otro tipo de rendimiento (nómina, premio…) que va a otras casillas?")
-    if any(not l.nif for l in c.lineas):
+    if any(not l.nif and not l.trabajo for l in c.lineas):
         c.avisos.append("Hay perceptores sin NIF en su ficha: hará falta para el modelo 190 (resumen anual)")
     return c

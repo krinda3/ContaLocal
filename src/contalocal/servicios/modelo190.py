@@ -41,6 +41,7 @@ class Calculo190:
     anio: int
     perceptores: list[Perceptor190] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    nominas: Decimal = CERO  # sueldos brutos del año, que este 190 todavía no sabe declarar (clave A)
 
     @property
     def percepciones(self) -> Decimal:
@@ -59,6 +60,9 @@ def calcular_190(sesion: Session, ejercicio: Ejercicio) -> Calculo190:
         t = calcular_111(sesion, ejercicio, trimestre)
         c.avisos += [a for a in t.avisos if "sin NIF" not in a]
         for l in t.lineas:
+            if l.trabajo:
+                c.nominas += l.percepcion
+                continue
             p = por_cuenta.get(l.cuenta)
             if p is None:
                 cuenta = sesion.scalar(select(Cuenta).where(Cuenta.empresa_id == ejercicio.empresa_id, Cuenta.codigo == l.cuenta))
@@ -67,6 +71,8 @@ def calcular_190(sesion: Session, ejercicio: Ejercicio) -> Calculo190:
             p.percepcion += l.percepcion
             p.retencion += l.retencion
             p.asientos.append(l.asiento)
+    if c.nominas:
+        c.avisos.append(f"Hay nóminas en el año ({c.nominas} de sueldos) que este programa todavía no sabe llevar al 190 (clave A): ese 190 hay que presentarlo por otro medio")
     c.perceptores = sorted((p for p in por_cuenta.values() if p.percepcion or p.retencion), key=lambda p: (p.nif or "", p.cuenta))  # lo anulado por su rectificativa no sale
     for p in c.perceptores:
         if p.percepcion < 0 or p.retencion < 0:

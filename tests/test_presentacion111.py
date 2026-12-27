@@ -163,7 +163,7 @@ def test_el_mensaje_de_un_trimestre_presentado_es_el_que_bloquea_y_no_otro_error
 
 
 def anotar(sesion, ej, tmp_path, retenciones, justificante, **otros):
-    datos = dict(perceptores=1, percepciones=D("500.00"), retenciones=D(retenciones), justificante=justificante, fecha=date(2026, 4, 10))
+    datos = dict(actividades=(1, D("500.00"), D(retenciones)), justificante=justificante, fecha=date(2026, 4, 10))
     return registrar_externa_111(sesion, ej, 1, tmp_path, **(datos | otros))
 
 
@@ -187,8 +187,8 @@ def test_una_segunda_complementaria_resta_lo_ingresado_en_todas(sesion, ej, tmp_
     assert lo_anterior(sesion, ej.empresa_id, 2026, 1, "complementaria")[1] == D("15.00")
 
 
-@pytest.mark.parametrize("cambios", [dict(justificante="123"), dict(fecha=None), dict(fecha=date(2099, 1, 1)), dict(perceptores=0), dict(ingresado=D("50.00")), dict(pdf=b"no es un pdf")])
+@pytest.mark.parametrize("cambios", [dict(justificante="123"), dict(fecha=None), dict(fecha=date(2099, 1, 1)), dict(actividades=(0, D("500.00"), D("10.00"))), dict(ingresado=D("50.00")), dict(pdf=b"no es un pdf")])
 def test_no_se_anota_con_datos_que_no_cuadran(sesion, ej, tmp_path, cambios):
     with pytest.raises(ErrorContable):
-        registrar_externa_111(sesion, ej, 1, tmp_path, **(dict(perceptores=1, percepciones=D("500.00"), retenciones=D("10.00"), justificante="1112600000001", fecha=date(2026, 4, 10)) | cambios))
+        registrar_externa_111(sesion, ej, 1, tmp_path, **(dict(actividades=(1, D("500.00"), D("10.00")), justificante="1112600000001", fecha=date(2026, 4, 10)) | cambios))
     assert not list(sesion.scalars(select(PresentacionAeat)))

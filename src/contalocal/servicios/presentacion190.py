@@ -91,6 +91,8 @@ def controlar_190(sesion: Session, ejercicio: Ejercicio, calculo: Calculo190, *,
         hallazgo("falta_nif", ERROR, "Falta el NIF de la empresa")
 
     # perceptores completos
+    if calculo.nominas:
+        hallazgo("nominas_sin_implementar", ERROR, "Hay nóminas en el año y el 190 de este programa todavía no las declara (clave A): el fichero saldría incompleto", "190")
     for p in calculo.perceptores:
         if p.faltan:
             hallazgo("perceptor_incompleto", ERROR, f"{p.nombre}: faltan en su ficha {', '.join(p.faltan)}", p.cuenta)

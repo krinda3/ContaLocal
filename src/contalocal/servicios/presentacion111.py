@@ -75,12 +75,12 @@ def _ingresado(declaracion) -> Decimal:
 
 
 def registrar_externa_111(
-    sesion: Session, ejercicio: Ejercicio, periodo: int, raiz_almacen: Path, *, perceptores: int, percepciones: Decimal, retenciones: Decimal, ingresado: Decimal | None = None,
+    sesion: Session, ejercicio: Ejercicio, periodo: int, raiz_almacen: Path, *, trabajo: tuple = (0, Decimal(0), Decimal(0)), actividades: tuple = (0, Decimal(0), Decimal(0)), ingresado: Decimal | None = None,
     justificante: str, fecha: date | None, csv: str = "", pdf: bytes = b"", usuario: str | None = None,
 ) -> PresentacionAeat:
     """Anota un 111 presentado **fuera de este programa** (un asesor, la propia sede), con los importes que se declararon, sin generar fichero.
 
-    Es complementaria si el trimestre ya constaba presentado. `retenciones` es el total declarado (casilla 28) e `ingresado` la casilla 30: en blanco, ese total menos lo ya ingresado.
+    Es complementaria si el trimestre ya constaba presentado. `trabajo` son las casillas 01-03 y `actividades` las 07-09 (perceptores, percepciones, retenciones); su suma de retenciones es la 28 e `ingresado` la casilla 30: en blanco, ese total menos lo ya ingresado.
     Como toda presentación, después no se borra.
     """
     exigir_base_real(sesion, ejercicio.empresa_id, "registrar la presentación")
@@ -98,13 +98,14 @@ def registrar_externa_111(
         raise ErrorContable("Indique la fecha en que se presentó")
     if fecha > date.today() or fecha < periodo_de_fechas(ejercicio.anio, periodo)[0]:
         raise ErrorContable("La fecha de presentación no puede ser futura ni anterior al trimestre")
+    retenciones = trabajo[2] + actividades[2]
     if ingresado is None:
         ingresado = retenciones - anterior
-    if perceptores < 0 or percepciones < 0 or retenciones < 0:
+    if min(*trabajo, *actividades) < 0:
         raise ErrorContable("Los importes no pueden ser negativos")
     if ingresado < 0 or ingresado > retenciones:
         raise ErrorContable(f"El resultado a ingresar ({ingresado}) tiene que estar entre cero y las retenciones declaradas ({retenciones}). En una complementaria, las retenciones son el total, contando lo ya declarado")
-    if retenciones and not perceptores:
+    if any((percepciones or retenido) and not perceptores for perceptores, percepciones, retenido in (trabajo, actividades)):
         raise ErrorContable("Con retenciones tiene que haber al menos un perceptor")
     if pdf:
         if not pdf.startswith(b"%PDF"):
@@ -127,7 +128,7 @@ def registrar_externa_111(
         else:
             antiguo.estado = DESCARTADA
             antiguo.eventos.append(PresentacionEvento(usuario=quien, evento="descartada", detalle="Se anotó una presentación hecha fuera del programa", momento=datetime.now()))
-    casillas = {7: Decimal(perceptores), 8: percepciones, 9: retenciones, 28: retenciones, 29: -anterior, 30: ingresado}
+    casillas = {1: Decimal(trabajo[0]), 2: trabajo[1], 3: trabajo[2], 7: Decimal(actividades[0]), 8: actividades[1], 9: actividades[2], 28: retenciones, 29: -anterior, 30: ingresado}
     p = PresentacionAeat(
         empresa_id=empresa_id, modelo=MODELO, anio=ejercicio.anio, periodo=f"{periodo}T", estado=PRESENTADA, tipo_presentacion="normal" if previa is None else "complementaria",
         tipo_declaracion="I" if ingresado > 0 else "N", resultado=ingresado, casillas=json.dumps({str(k): str(v) for k, v in casillas.items() if v}),

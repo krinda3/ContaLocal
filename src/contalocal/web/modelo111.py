@@ -47,7 +47,7 @@ ENLACES_SEDE = [
     ("Modelo 111 en la sede de la AEAT (gestiones)", "https://sede.agenciatributaria.gob.es/Sede/irpf/retenciones-ingresos-cuenta-pagos-fraccionados/retenciones-ingresos-cuenta/obligaciones-retenedor/modelo-111.html"),
     ("Ayuda de presentación del modelo 111", "https://sede.agenciatributaria.gob.es/Sede/ayuda/consultas-informaticas/presentacion-declaraciones-ayuda-tecnica/modelo-111.html"),
 ]
-CASILLAS_A_COMPROBAR = (7, 8, 9, 28, 29, 30)
+CASILLAS_A_COMPROBAR = (1, 2, 3, 7, 8, 9, 28, 29, 30)
 TIPOS = {"I": "Ingreso", "U": "Domiciliación", "G": "Cuenta corriente tributaria", "N": "Sin actividad"}
 ETIQUETAS = {c["casilla"]: c["desc"] for c in fichero111.DISENO if c["casilla"] is not None}
 
@@ -108,17 +108,17 @@ class ListadoModelo111(Listado):
     bloque_inferior = "declaraciones-111"
     columnas = [
         Col("periodo", "Trimestre", TEXTO, 1), Col("desde", "Desde", FECHA, 1.1), Col("hasta", "Hasta", FECHA, 1.1), Col("estado", "Estado", TEXTO, 2.4), Col("tipo", "Tipo", TEXTO, 1.3),
-        Col("perceptores", "Perceptores (07)", ENTERO, 1.2), Col("retenciones", "Retenciones (28)", DINERO, 1.3), Col("resultado", "A ingresar (30)", DINERO, 1.3), Col("justificante", "Justificante", TEXTO, 1.6),
+        Col("perceptores", "Perceptores", ENTERO, 1.2), Col("retenciones", "Retenciones (28)", DINERO, 1.3), Col("resultado", "A ingresar (30)", DINERO, 1.3), Col("justificante", "Justificante", TEXTO, 1.6),
         Col("fichero", "Fichero generado", TEXTO, 2.4),
     ]
 
     def _valores(self, d) -> dict:
         if isinstance(d, PresentacionAeat):
             c = json.loads(d.casillas or "{}")
-            return dict(tipo=TIPOS.get(d.tipo_declaracion, d.tipo_declaracion), perceptores=int(Decimal(c.get("7", "0"))) or None, retenciones=Decimal(c.get("28", "0")) or None, resultado=d.resultado, justificante=d.justificante)
+            return dict(tipo=TIPOS.get(d.tipo_declaracion, d.tipo_declaracion), perceptores=int(Decimal(c.get("1", "0")) + Decimal(c.get("7", "0"))) or None, retenciones=Decimal(c.get("28", "0")) or None, resultado=d.resultado, justificante=d.justificante)
         if d is not None:  # importada del programa anterior
             c = json.loads(d.casillas or "{}")
-            return dict(tipo="Sin actividad" if not d.resultado else "Presentada", perceptores=int(c.get("7", 0)) or None, retenciones=d.resultado_liquidacion or None, resultado=d.resultado, justificante=d.justificante)
+            return dict(tipo="Sin actividad" if not d.resultado else "Presentada", perceptores=int(Decimal(str(c.get("1", 0))) + Decimal(str(c.get("7", 0)))) or None, retenciones=d.resultado_liquidacion or None, resultado=d.resultado, justificante=d.justificante)
         return {}
 
     def filas(self, ctx, params):
@@ -225,12 +225,16 @@ class ListadoModelo111(Listado):
                         fecha = date.fromisoformat(datos["ext_fecha"])
                     except ValueError:
                         raise ErrorContable("La fecha de presentación no es válida") from None
-                perceptores = datos.get("ext_perceptores", "").strip() or "0"
-                if not perceptores.isdigit():
-                    raise ErrorContable("Perceptores: escriba un número")
+                def bloque(sufijo: str, nombre: str) -> tuple[int, Decimal, Decimal]:
+                    perceptores = datos.get(f"ext_perceptores{sufijo}", "").strip() or "0"
+                    if not perceptores.isdigit():
+                        raise ErrorContable(f"Perceptores ({nombre}): escriba un número")
+                    return (int(perceptores), _importe(datos, f"ext_percepciones{sufijo}", f"Percepciones ({nombre})") or CERO,
+                            _importe(datos, f"ext_retenciones{sufijo}", f"Retenciones ({nombre})") or CERO)
+
                 p = registrar_externa_111(
-                    ctx.sesion, ctx.ejercicio, periodo, ctx.config.almacen, perceptores=int(perceptores), percepciones=_importe(datos, "ext_percepciones", "Percepciones") or CERO,
-                    retenciones=_importe(datos, "ext_retenciones", "Retenciones") or CERO, ingresado=_importe(datos, "ext_ingresado", "Ingresado"), justificante=datos.get("ext_justificante", ""),
+                    ctx.sesion, ctx.ejercicio, periodo, ctx.config.almacen, trabajo=bloque("_trabajo", "trabajo"), actividades=bloque("", "actividades"),
+                    ingresado=_importe(datos, "ext_ingresado", "Ingresado"), justificante=datos.get("ext_justificante", ""),
                     fecha=fecha, csv=datos.get("ext_csv", ""), pdf=next((contenido for _, contenido in ficheros if contenido), b""),
                 )
                 mensaje = f"Anotada la presentación {p.tipo_presentacion} hecha fuera del programa: justificante {p.justificante}" + getattr(p, "aviso_copia", "")
