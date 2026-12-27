@@ -9,6 +9,8 @@ from contalocal.db.modelos import Cuenta, Ejercicio, Empresa, Factura, FacturaAj
 from contalocal.servicios.asientos import LineaAsiento, grabar_asiento
 from contalocal.servicios.facturas import grabar_factura
 from contalocal.servicios.modelo111 import calcular_111
+from contalocal.servicios.modelo115 import calcular_115
+from contalocal.servicios.modelo190 import calcular_190
 
 D = Decimal
 
@@ -89,13 +91,13 @@ def test_complementaria_resta_lo_ingresado_en_la_anterior(sesion, ej):
     assert (c[28], c[29], c[30]) == (D("2.24"), D("-1.00"), D("1.24"))
 
 
-def factura_recibida(sesion, ej, cuenta, base, pct, cuota, retencion, *, fecha=date(2026, 11, 5)):
+def factura_recibida(sesion, ej, cuenta, base, pct, cuota, retencion, *, fecha=date(2026, 11, 5), gasto="62300000"):
     cuentas = {c.codigo: c for c in sesion.scalars(select(Cuenta))}
     tercero = sesion.scalars(select(Tercero).where(Tercero.cuenta_id == cuentas[cuenta].id)).one()
-    f = Factura(sentido="R", numero=0, fecha_contable=fecha, tercero_id=tercero.id, cuenta_tercero_id=cuentas[cuenta].id, cuenta_contrapartida_id=cuentas["62300000"].id,
+    f = Factura(sentido="R", numero=0, fecha_contable=fecha, tercero_id=tercero.id, cuenta_tercero_id=cuentas[cuenta].id, cuenta_contrapartida_id=cuentas[gasto].id,
                 total=D(base) + D(cuota) - D(retencion))
     f.ivas.append(FacturaIva(base=D(base), pct_iva=D(pct), cuota_iva=D(cuota), cuenta_iva_id=cuentas["47200000"].id))
-    f.ajustes.append(FacturaAjuste(cuenta_id=cuentas["47510000"].id, importe=-D(retencion), contra="P"))
+    f.ajustes.append(FacturaAjuste(cuenta_id=cuentas["47510000"].id, importe=-D(retencion), contra="G"))
     grabar_factura(sesion, ej, f)
     return f
 
@@ -111,3 +113,42 @@ def test_la_compensacion_agraria_si_forma_parte_de_la_percepcion(sesion, ej):
     factura_recibida(sesion, ej, "41000132", "865.22", "12", "103.83", "19.38")
     c = calcular_111(sesion, ej, 4)
     assert (c[8], c[9]) == (D("969.05"), D("19.38")) and c.avisos == []
+
+
+def rectificar(sesion, ej, base, cuota, retencion, *, cuenta="41000132", fecha=date(2026, 11, 20)):
+    return factura_recibida(sesion, ej, cuenta, f"-{base}", "21", f"-{cuota}", f"-{retencion}", fecha=fecha)
+
+
+def test_la_rectificativa_resta_y_no_se_cuenta_dos_veces(sesion, ej):
+    factura_recibida(sesion, ej, "41000132", "1000.00", "21", "210.00", "150.00", fecha=date(2026, 5, 2))  # la que estaba mal, ya declarada en el 2T
+    rectificar(sesion, ej, "1000.00", "210.00", "150.00")
+    factura_recibida(sesion, ej, "41000132", "1200.00", "21", "252.00", "180.00", fecha=date(2026, 11, 20))
+    c = calcular_111(sesion, ej, 4)
+    assert (c[7], c[8], c[9], c[30]) == (D("1"), D("200.00"), D("30.00"), D("30.00")) and c.avisos == []
+    assert calcular_111(sesion, ej, 2)[9] == D("150.00")
+
+
+def test_una_factura_anulada_en_el_mismo_trimestre_no_deja_perceptor(sesion, ej):
+    factura_recibida(sesion, ej, "41000132", "1000.00", "21", "210.00", "150.00")
+    rectificar(sesion, ej, "1000.00", "210.00", "150.00")
+    c = calcular_111(sesion, ej, 4)
+    assert c.casillas == {28: D("0.00"), 30: D("0.00")} and c.avisos == []
+    assert calcular_190(sesion, ej).perceptores == []
+
+
+def test_si_se_resta_mas_de_lo_retenido_sale_a_cero_y_avisa(sesion, ej):
+    rectificar(sesion, ej, "1000.00", "210.00", "150.00")
+    c = calcular_111(sesion, ej, 4)
+    assert c.casillas == {28: D("0.00"), 30: D("0.00")} and any("150.00 más de lo retenido" in a for a in c.avisos)
+    assert any("queda en negativo" in a for a in calcular_190(sesion, ej).avisos)
+
+
+def test_la_rectificativa_de_un_alquiler_resta_en_el_115_y_no_en_el_111(sesion, ej):
+    sesion.add(Cuenta(empresa_id=ej.empresa_id, codigo="62100000", nombre="ARRENDAMIENTOS"))
+    sesion.flush()
+    for base, cuota, ret, fecha in (("1000.00", "210.00", "190.00", date(2026, 11, 2)), ("-100.00", "-21.00", "-19.00", date(2026, 11, 20))):
+        factura_recibida(sesion, ej, "41000132", base, "21", cuota, ret, fecha=fecha, gasto="62100000")
+    c = calcular_115(sesion, ej, 4)
+    assert (c[1], c[2], c[3]) == (D("1"), D("900.00"), D("171.00"))
+    assert calcular_111(sesion, ej, 4).lineas == []
+

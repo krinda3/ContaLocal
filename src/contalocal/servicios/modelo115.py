@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from contalocal.db.modelos import Asiento, Cuenta, Ejercicio, Tercero
-from contalocal.servicios.modelo111 import CUENTA_DE_ALQUILERES, SUBTIPOS_QUE_NO_SON_OPERACIONES, TIPO_TESORERIA, _dec, es_de_alquiler
+from contalocal.servicios.modelo111 import CUENTA_DE_ALQUILERES, SUBTIPOS_QUE_NO_SON_OPERACIONES, TIPO_TESORERIA, _dec, aviso_de_negativo, es_de_alquiler, factura_del_asiento, perceptores_con_importe
 from contalocal.servicios.modelo303 import periodo_de_fechas
 
 CERO = Decimal("0.00")
@@ -73,7 +73,7 @@ def calcular_115(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
             continue
         retencion = sum((ap.haber - ap.debe for ap in a.apuntes if ap.cuenta.codigo.startswith("4751")), CERO)
         base = sum((ap.debe - ap.haber for ap in a.apuntes if ap.cuenta.codigo.startswith(CUENTA_DE_ALQUILERES)), CERO)
-        if retencion <= 0:
+        if not retencion or (retencion < 0 and factura_del_asiento(sesion, a) is None):
             c.avisos.append(f"El asiento {a.identificador} es un alquiler ({base}) sin retención: ¿arrendador exento (renta anual de hasta 900 €) o se olvidó retener?")
             continue
         acreedores: dict[str, Decimal] = defaultdict(lambda: CERO)
@@ -91,8 +91,11 @@ def calcular_115(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
             c.lineas.append(Linea115(a.identificador, a.fecha, cuenta, (tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else cuenta), tercero.nif if tercero else None,
                                      _dec(base * peso), _dec(retencion * peso)))
     retenciones = sum((l.retencion for l in c.lineas), CERO)
+    if retenciones < 0:
+        c.avisos.append(aviso_de_negativo("115", -retenciones))
+        retenciones = CERO
     if retenciones:
-        c.casillas[1] = Decimal(len({l.cuenta for l in c.lineas}))
+        c.casillas[1] = Decimal(len(perceptores_con_importe(c.lineas)))
         c.casillas[2] = sum((l.base for l in c.lineas), CERO)
     c.casillas[3] = retenciones
     if anterior_5:

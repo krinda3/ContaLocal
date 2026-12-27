@@ -7,7 +7,9 @@ Regla seguida (la de las declaraciones presentadas hasta ahora, comprobada con `
 - **Percepción** = el rendimiento sobre el que se retiene. Si el asiento es el de una factura recibida: la **base imponible, sin IVA** ni recargo de equivalencia. La **compensación** del régimen
   especial agrario (12 % y 10,5 %, o proveedor marcado como REAGP) no es IVA y **sí** forma parte de la percepción. Sin factura (apunte a mano) no se sabe qué parte es IVA: se toma lo devengado
   a favor del perceptor antes de retener (abono neto a sus cuentas 40 y 41 más la retención).
-- **Perceptores** = cuentas de acreedor distintas en esos asientos.
+- **Rectificativas**: la retención negativa de una factura recibida **resta** en su trimestre (un abono a la 4751 a mano no: sería el pago a Hacienda). Si en el trimestre se resta más de lo retenido,
+  las casillas salen a cero y se avisa: el 111 no admite importes negativos.
+- **Perceptores** = cuentas de acreedor distintas en esos asientos, sin contar las que quedan a cero.
 - Todo se declara como **actividades económicas, rendimientos dinerarios** (casillas 07, 08 y 09): profesionales, agricultores y ganaderos. Si aparecen nóminas, premios
   u otras claves habrá que distinguirlas (casillas 01-03, 13-15…): el cálculo lo avisa cuando el porcentaje de retención no es uno de los habituales (1, 2, 7 y 15 %).
 - **28** = suma de retenciones · **29** = resultado de anteriores declaraciones (sólo en una complementaria) · **30** = resultado a ingresar = 28 − 29. Sin retenciones, el trimestre se presenta
@@ -38,7 +40,7 @@ CUENTA_DE_ALQUILERES = "621"  # arrendamientos y cánones: sus retenciones van a
 
 
 def es_de_alquiler(asiento) -> bool:
-    return any(ap.cuenta.codigo.startswith(CUENTA_DE_ALQUILERES) and ap.debe > ap.haber for ap in asiento.apuntes)
+    return any(ap.cuenta.codigo.startswith(CUENTA_DE_ALQUILERES) and ap.debe != ap.haber for ap in asiento.apuntes)
 
 
 @dataclass
@@ -94,6 +96,19 @@ def base_de_retencion(factura: Factura) -> Decimal | None:
     return sum((i.base + (i.cuota_iva if reagp or i.pct_iva in COMPENSACION_AGRARIA else CERO) for i in factura.ivas), CERO)
 
 
+def perceptores_con_importe(lineas) -> set[str]:
+    """Cuentas cuya retención no queda a cero (una factura anulada por su rectificativa no hace perceptor)."""
+    netos: dict[str, Decimal] = defaultdict(lambda: CERO)
+    for l in lineas:
+        netos[l.cuenta] += l.retencion
+    return {cuenta for cuenta, neto in netos.items() if neto}
+
+
+def aviso_de_negativo(modelo: str, importe: Decimal) -> str:
+    return (f"Las rectificativas restan {importe} más de lo retenido en el trimestre. El {modelo} no admite importes negativos y sale a cero: lo ingresado de más se recupera pidiendo "
+            "la rectificación de la declaración en que se ingresó (consúltelo con su asesor)")
+
+
 def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterior_30: Decimal | None = None) -> Calculo111:
     """Casillas del 111 del trimestre. Con `anterior_30` (resultado a ingresar de la declaración que se complementa) se rellena la casilla 29 con su signo cambiado."""
     desde, hasta = periodo_de_fechas(ejercicio.anio, periodo)
@@ -107,7 +122,7 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
     lineas_de_factura: dict[tuple[int, str], Linea111] = {}  # una factura puede repartirse en varios asientos: su base cuenta una sola vez
     for a in asientos:
         retencion = sum((ap.haber - ap.debe for ap in a.apuntes if ap.cuenta.codigo.startswith("4751")), CERO)
-        if retencion <= 0:
+        if not retencion or (retencion < 0 and factura_del_asiento(sesion, a) is None):  # en negativo sólo restan las rectificativas, no los pagos
             continue
         if es_de_alquiler(a):  # retención de un alquiler: va al 115
             continue
@@ -138,8 +153,11 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
             if base is not None:
                 lineas_de_factura[(factura.id, cuenta)] = c.lineas[-1]
     retenciones = sum((l.retencion for l in c.lineas), CERO)
+    if retenciones < 0:
+        c.avisos.append(aviso_de_negativo("111", -retenciones))
+        retenciones = CERO
     if retenciones:
-        c.casillas[7] = Decimal(len({l.cuenta for l in c.lineas}))
+        c.casillas[7] = Decimal(len(perceptores_con_importe(c.lineas)))
         c.casillas[8] = sum((l.percepcion for l in c.lineas), CERO)
         c.casillas[9] = retenciones
     c.casillas[28] = retenciones

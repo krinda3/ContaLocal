@@ -89,7 +89,10 @@ def calcular_180(sesion: Session, ejercicio: Ejercicio) -> Calculo180:
             a.retencion += l.retencion
             a.porcentaje = l.porcentaje  # las líneas van por orden de fecha: queda el último
             a.asientos.append(l.asiento)
-    c.arrendadores = sorted(por_cuenta.values(), key=lambda a: (a.nif or "", a.cuenta))
+    c.arrendadores = sorted((a for a in por_cuenta.values() if a.base or a.retencion), key=lambda a: (a.nif or "", a.cuenta))  # lo anulado por su rectificativa no sale
+    for a in c.arrendadores:
+        if a.base < 0 or a.retencion < 0:
+            c.avisos.append(f"{a.nombre}: queda en negativo en el año y el 180 no lo admite: si la rectificativa anula algo de un ejercicio anterior, lo que hay que corregir es la declaración de aquel año")
     for a in c.arrendadores:
         if a.faltan:
             c.avisos.append(f"{a.nombre}: faltan en su ficha {', '.join(a.faltan)} (hacen falta para el 180)")

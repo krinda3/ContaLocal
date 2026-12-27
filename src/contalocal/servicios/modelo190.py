@@ -67,7 +67,10 @@ def calcular_190(sesion: Session, ejercicio: Ejercicio) -> Calculo190:
             p.percepcion += l.percepcion
             p.retencion += l.retencion
             p.asientos.append(l.asiento)
-    c.perceptores = sorted(por_cuenta.values(), key=lambda p: (p.nif or "", p.cuenta))
+    c.perceptores = sorted((p for p in por_cuenta.values() if p.percepcion or p.retencion), key=lambda p: (p.nif or "", p.cuenta))  # lo anulado por su rectificativa no sale
+    for p in c.perceptores:
+        if p.percepcion < 0 or p.retencion < 0:
+            c.avisos.append(f"{p.nombre}: queda en negativo en el año y el 190 no lo admite: si la rectificativa anula algo de un ejercicio anterior, lo que hay que corregir es la declaración de aquel año")
     for p in c.perceptores:
         if p.faltan:
             c.avisos.append(f"{p.nombre}: faltan en su ficha {', '.join(p.faltan)} (hacen falta para el 190)")
