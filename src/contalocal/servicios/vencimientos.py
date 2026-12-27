@@ -35,6 +35,7 @@ class PlazoVencimiento:
     cuenta: str | None = None  # código de 8 dígitos si el devengo va a una cuenta distinta de la del tercero
     banco: Banco | None = None  # banco previsto
     forma_pago: FormaPago | None = None
+    anterior_id: int | None = None  # en una apertura, el vencimiento del ejercicio anterior que continúa
 
 
 def importe_a_vencer(factura: Factura) -> Decimal:

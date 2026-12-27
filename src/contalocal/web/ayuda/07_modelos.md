@@ -89,6 +89,18 @@ Datos que se introducen a mano: la **regularización de la prorrata**, las **cuo
 
 La ficha incluye un apartado **Plazos y pago** con el último día para presentar y para domiciliar.
 
+## Cuándo se declara una retención: al pagar
+
+La retención **nace cuando se paga** la factura (art. 78 del Reglamento del IRPF), así que el 111 y el 115 (y con ellos el 190 y el 180) la llevan al trimestre del **pago**, no al de la factura:
+
+- La fecha de pago sale de los pagos anotados en **Tesorería** contra los vencimientos de la factura. Un pago parcial lleva su parte proporcional.
+- **Lo que no está pagado no se declara**: la pantalla del modelo avisa de cuánta retención queda pendiente y de qué facturas. Si ya la pagó, anote el pago contra su vencimiento (un apunte directo a la cuenta del proveedor no sirve).
+- Una factura o un apunte **sin vencimientos** se cuenta por la fecha del asiento, y la pantalla pone «sin vencimiento» donde iría la fecha de pago.
+- Las **nóminas** se siguen contando por la fecha de su asiento.
+- **Las declaraciones presentadas antes de la versión 1.10** se calcularon por fecha de factura: las facturas de esos trimestres se siguen contando allí, para no declararlas dos veces. De una declaración anotada como presentada fuera del programa no se sabe qué incluía: la pantalla pide que lo compruebe.
+
+El listado «Retenciones de IRPF» sigue siendo por fecha de factura: sus cifras pueden no coincidir con las de los modelos.
+
 ## Modelo 111
 
 Retenciones e ingresos a cuenta del **IRPF**, trimestral. Casi siempre se presenta **sin actividad** (si no hay retenciones). Si las hay, se calculan con las facturas con retención del trimestre.

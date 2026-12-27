@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from contalocal.db.modelos import Asiento, Cuenta, Ejercicio, Tercero
 from contalocal.servicios.modelo111 import CUENTA_DE_ALQUILERES, SUBTIPOS_QUE_NO_SON_OPERACIONES, TIPO_TESORERIA, _dec, aviso_de_negativo, es_de_alquiler, factura_del_asiento, perceptores_con_importe
 from contalocal.servicios.modelo303 import periodo_de_fechas
+from contalocal.servicios.pago_de_retenciones import asientos_con, repartir
 
 CERO = Decimal("0.00")
 PORCENTAJES_HABITUALES = (Decimal("19"),)
@@ -38,6 +39,8 @@ class Linea115:
     nif: str | None
     base: Decimal
     retencion: Decimal
+    fecha_documento: date | None = None  # la del asiento; `fecha` es la del pago
+    sin_vencimiento: bool = False  # no consta cuándo se pagó: `fecha` es la del asiento
 
     @property
     def porcentaje(self) -> Decimal:
@@ -62,34 +65,33 @@ def calcular_115(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
     """Casillas del 115 del trimestre. Con `anterior_5` (resultado a ingresar de la declaración que se complementa) se rellena la casilla 04."""
     desde, hasta = periodo_de_fechas(ejercicio.anio, periodo)
     c = Calculo115(ejercicio.anio, periodo, desde, hasta)
-    asientos = sesion.scalars(
-        select(Asiento).where(
-            Asiento.ejercicio_id == ejercicio.id, Asiento.fecha >= desde, Asiento.fecha <= hasta, Asiento.tipo != TIPO_TESORERIA,
-            Asiento.subtipo.is_(None) | Asiento.subtipo.not_in(SUBTIPOS_QUE_NO_SON_OPERACIONES),
-        ).order_by(Asiento.fecha, Asiento.tipo, Asiento.numero)
-    ).all()
+    asientos = asientos_con(sesion, ejercicio.empresa_id, (CUENTA_DE_ALQUILERES,), SUBTIPOS_QUE_NO_SON_OPERACIONES)
+    documentos: list = []  # (línea, asiento, factura)
     for a in asientos:
-        if not es_de_alquiler(a):
+        if a.tipo == TIPO_TESORERIA or not es_de_alquiler(a):
             continue
         retencion = sum((ap.haber - ap.debe for ap in a.apuntes if ap.cuenta.codigo.startswith("4751")), CERO)
         base = sum((ap.debe - ap.haber for ap in a.apuntes if ap.cuenta.codigo.startswith(CUENTA_DE_ALQUILERES)), CERO)
         if not retencion or (retencion < 0 and factura_del_asiento(sesion, a) is None):
-            c.avisos.append(f"El asiento {a.identificador} es un alquiler ({base}) sin retención: ¿arrendador exento (renta anual de hasta 900 €) o se olvidó retener?")
+            if desde <= a.fecha <= hasta:
+                c.avisos.append(f"El asiento {a.identificador} es un alquiler ({base}) sin retención: ¿arrendador exento (renta anual de hasta 900 €) o se olvidó retener?")
             continue
         acreedores: dict[str, Decimal] = defaultdict(lambda: CERO)
         for ap in a.apuntes:
             if ap.cuenta.codigo.startswith(("40", "41")):
                 acreedores[ap.cuenta.codigo] += ap.haber - ap.debe
         if not acreedores:
-            c.avisos.append(f"El asiento {a.identificador} retiene {retencion} de un alquiler pero no tiene ninguna cuenta de acreedor (40 o 41): no se sabe quién es el arrendador")
+            if desde <= a.fecha <= hasta:
+                c.avisos.append(f"El asiento {a.identificador} retiene {retencion} de un alquiler pero no tiene ninguna cuenta de acreedor (40 o 41): no se sabe quién es el arrendador")
             continue
         total = sum(acreedores.values(), CERO)
         for cuenta, neto in acreedores.items():
             peso = (neto / total) if total else Decimal(1) / len(acreedores)  # reparto si hay varios arrendadores en el asiento
             cuenta_db = sesion.scalar(select(Cuenta).where(Cuenta.empresa_id == ejercicio.empresa_id, Cuenta.codigo == cuenta))
             tercero = sesion.scalar(select(Tercero).where(Tercero.cuenta_id == cuenta_db.id)) if cuenta_db else None
-            c.lineas.append(Linea115(a.identificador, a.fecha, cuenta, (tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else cuenta), tercero.nif if tercero else None,
-                                     _dec(base * peso), _dec(retencion * peso)))
+            documentos.append((Linea115(a.identificador, a.fecha, cuenta, (tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else cuenta), tercero.nif if tercero else None,
+                                        _dec(base * peso), _dec(retencion * peso)), a, factura_del_asiento(sesion, a)))
+    c.lineas += repartir(sesion, ejercicio, "115", documentos, ("base", "retencion"), desde, hasta, c.avisos)
     retenciones = sum((l.retencion for l in c.lineas), CERO)
     if retenciones < 0:
         c.avisos.append(aviso_de_negativo("115", -retenciones))

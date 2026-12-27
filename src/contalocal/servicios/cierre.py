@@ -219,7 +219,7 @@ def abrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> ResultadoApertura:
     for cuenta, importe, texto, v in detalle:
         plazos = None
         if v is not None:
-            plazos = [PlazoVencimiento(importe=pendiente(sesion, v), fecha=v.fecha, banco=v.banco_previsto, forma_pago=v.forma_pago)]
+            plazos = [PlazoVencimiento(importe=pendiente(sesion, v), fecha=v.fecha, banco=v.banco_previsto, forma_pago=v.forma_pago, anterior_id=v.id)]
             arrastrados += 1
         lineas.append(LineaManual(cuenta, "D" if importe > 0 else "H", abs(importe), texto, plazos))
 

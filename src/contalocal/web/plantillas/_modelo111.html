@@ -69,10 +69,10 @@
     <details open>
       <summary><strong>Retenciones por perceptor</strong> ({{ calculo.lineas | length }})</summary>
       <table class="lineas">
-        <thead><tr><th>Asiento</th><th>Fecha</th><th>Perceptor</th><th>NIF</th><th class="num">Percepción</th><th class="num">Retención</th><th class="num">%</th></tr></thead>
-        <tbody>{% for l in calculo.lineas %}<tr><td>{{ l.asiento }}</td><td>{{ l.fecha | fmt('fecha') }}</td><td>{{ l.perceptor }}</td><td>{{ l.nif or '—' }}</td><td class="num">{{ l.percepcion | fmt('dinero') }}</td><td class="num">{{ l.retencion | fmt('dinero') }}</td><td class="num">{{ l.porcentaje | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>Asiento</th><th>Fecha asiento</th><th>Pagada</th><th>Perceptor</th><th>NIF</th><th class="num">Percepción</th><th class="num">Retención</th><th class="num">%</th></tr></thead>
+        <tbody>{% for l in calculo.lineas %}<tr><td>{{ l.asiento }}</td><td>{{ (l.fecha_documento or l.fecha) | fmt('fecha') }}</td><td>{% if l.sin_vencimiento %}sin vencimiento{% else %}{{ l.fecha | fmt('fecha') }}{% endif %}</td><td>{{ l.perceptor }}</td><td>{{ l.nif or '—' }}</td><td class="num">{{ l.percepcion | fmt('dinero') }}</td><td class="num">{{ l.retencion | fmt('dinero') }}</td><td class="num">{{ l.porcentaje | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
       </table>
-      <small class="suave">Las retenciones salen de lo abonado a la cuenta 4751 en los asientos del trimestre; la percepción es la base de la factura, sin IVA (la compensación agraria sí cuenta). En las nóminas (asientos con la cuenta 640) es el sueldo bruto y van a las casillas 01-03.</small>
+      <small class="suave">Las retenciones salen de lo abonado a la cuenta 4751, y entran en el trimestre en que se <strong>paga</strong> la factura; la percepción es la base de la factura, sin IVA (la compensación agraria sí cuenta). En las nóminas (asientos con la cuenta 640) es el sueldo bruto y van a las casillas 01-03.</small>
     </details>
   </section>
   {% endif %}

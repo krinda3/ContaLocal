@@ -67,8 +67,8 @@
     <details open>
       <summary><strong>Retenciones por arrendador</strong> ({{ calculo.lineas | length }})</summary>
       <table class="lineas">
-        <thead><tr><th>Asiento</th><th>Fecha</th><th>Arrendador</th><th>NIF</th><th class="num">Base</th><th class="num">Retención</th><th class="num">%</th></tr></thead>
-        <tbody>{% for l in calculo.lineas %}<tr><td>{{ l.asiento }}</td><td>{{ l.fecha | fmt('fecha') }}</td><td>{{ l.perceptor }}</td><td>{{ l.nif or '—' }}</td><td class="num">{{ l.base | fmt('dinero') }}</td><td class="num">{{ l.retencion | fmt('dinero') }}</td><td class="num">{{ l.porcentaje | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>Asiento</th><th>Fecha asiento</th><th>Pagada</th><th>Arrendador</th><th>NIF</th><th class="num">Base</th><th class="num">Retención</th><th class="num">%</th></tr></thead>
+        <tbody>{% for l in calculo.lineas %}<tr><td>{{ l.asiento }}</td><td>{{ (l.fecha_documento or l.fecha) | fmt('fecha') }}</td><td>{% if l.sin_vencimiento %}sin vencimiento{% else %}{{ l.fecha | fmt('fecha') }}{% endif %}</td><td>{{ l.perceptor }}</td><td>{{ l.nif or '—' }}</td><td class="num">{{ l.base | fmt('dinero') }}</td><td class="num">{{ l.retencion | fmt('dinero') }}</td><td class="num">{{ l.porcentaje | fmt('dinero') }}</td></tr>{% endfor %}</tbody>
       </table>
       <small class="suave">Son los asientos del trimestre que cargan la cuenta 621 (arrendamientos): la base es la renta sin IVA y la retención, lo abonado a la 4751 en ese asiento.</small>
     </details>

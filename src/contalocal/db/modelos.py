@@ -595,6 +595,7 @@ class PresentacionAeat(Base):
     nrc_importe: Mapped[Decimal | None] = mapped_column(Dinero)  # resultado (casilla 71) cuando se anotó el NRC: el NRC sólo vale para ese importe exacto
     nrc: Mapped[str | None] = mapped_column(String(22))  # número de referencia completo del pago, si no se domicilia (se pide al presentar, no va en el fichero)
     anterior_id: Mapped[int | None] = mapped_column(ForeignKey("presentacion_aeat.id"))  # la presentación que ésta complementa o sustituye
+    criterio: Mapped[str | None] = mapped_column(String(6))  # 111 y 115: «pago», «fuera» (anotada a mano) o nulo (por fecha de factura; ver `servicios/pago_de_retenciones.py`)
     diseno_version: Mapped[str | None] = mapped_column(String(32))  # p. ej. DR303e26v101
     diseno_sha256: Mapped[str | None] = mapped_column(String(64))
     fichero_nombre: Mapped[str | None] = mapped_column(String(128))
@@ -885,6 +886,7 @@ class Vencimiento(Base):
     cuenta_id: Mapped[int | None] = mapped_column(ForeignKey("cuenta.id"))  # devengo explícito (≠ la normal)
     cuenta_defecto_id: Mapped[int | None] = mapped_column(ForeignKey("cuenta.id"))
     cuenta_origen_id: Mapped[int | None] = mapped_column(ForeignKey("cuenta.id"))  # cuenta del apunte (extras)
+    anterior_id: Mapped[int | None] = mapped_column(Integer)  # en una apertura, el vencimiento del ejercicio anterior que continúa
     banco_previsto_id: Mapped[int | None] = mapped_column(ForeignKey("banco.id"))
     forma_pago_id: Mapped[int | None] = mapped_column(ForeignKey("forma_pago.id"))
 

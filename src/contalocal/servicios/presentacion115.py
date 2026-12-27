@@ -23,6 +23,7 @@ from contalocal.domain.errores import ErrorContable
 from contalocal.ficheros_aeat.fichero115 import CODIFICACION, DISENO_SHA256, DISENO_VERSION, Declaracion115, generar
 from contalocal.servicios.modelo111 import SUBTIPOS_QUE_NO_SON_OPERACIONES
 from contalocal.servicios.modelo115 import Calculo115, calcular_115
+from contalocal.servicios.pago_de_retenciones import POR_PAGO
 from contalocal.servicios.modelo303 import periodo_de_fechas
 from contalocal.servicios.entorno import exigir_base_real
 from contalocal.servicios.plazos import plazo
@@ -144,7 +145,7 @@ def crear_borrador(
     p = PresentacionAeat(
         empresa_id=empresa.id, modelo=MODELO, anio=ejercicio.anio, periodo=f"{periodo}T", estado=BORRADOR, tipo_presentacion=tipo_presentacion,
         tipo_declaracion=tipo_de_declaracion(calculo[5], domiciliar=domiciliar), resultado=calculo[5], casillas=json.dumps({str(k): str(v) for k, v in sorted(calculo.casillas.items())}),
-        domiciliar=domiciliar, nrc=(nrc or None), nrc_importe=importe_nrc, anterior_id=previa.id if isinstance(previa, PresentacionAeat) else None, creada_por=quien,
+        domiciliar=domiciliar, criterio=POR_PAGO, nrc=(nrc or None), nrc_importe=importe_nrc, anterior_id=previa.id if isinstance(previa, PresentacionAeat) else None, creada_por=quien,
     )
     p.eventos.append(PresentacionEvento(usuario=quien, evento="creada", detalle=f"{len(calculo.lineas)} arrendador(es) con retención; resultado {calculo[5]}"))
     sesion.add(p)

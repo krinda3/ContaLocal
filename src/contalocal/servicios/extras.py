@@ -94,6 +94,8 @@ def _establecer_vencimientos(
         v.cuenta_id = None
         v.cuenta_defecto_id = v.cuenta_origen_id = apunte.cuenta_id
         v.banco_previsto, v.forma_pago = p.banco, p.forma_pago
+        if p.anterior_id is not None:
+            v.anterior_id = p.anterior_id
         sesion.add(v)
         resultado.append(v)
     neto = apunte.debe - apunte.haber

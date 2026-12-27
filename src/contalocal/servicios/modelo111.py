@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from contalocal.db.modelos import Apunte, Asiento, Cuenta, Ejercicio, Factura, Tercero
 from contalocal.domain.errores import ErrorContable
+from contalocal.servicios.pago_de_retenciones import asientos_con, repartir
 from contalocal.servicios.modelo303 import periodo_de_fechas
 from contalocal.servicios.modelo390 import COMPENSACION_AGRARIA
 
@@ -63,6 +64,8 @@ class Linea111:
     percepcion: Decimal
     retencion: Decimal
     trabajo: bool = False  # nómina: casillas 01-03
+    fecha_documento: date | None = None  # la del asiento; `fecha` es la del pago
+    sin_vencimiento: bool = False  # no consta cuándo se pagó: `fecha` es la del asiento
 
     @property
     def porcentaje(self) -> Decimal:
@@ -146,17 +149,14 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
     """Casillas del 111 del trimestre. Con `anterior_30` (resultado a ingresar de la declaración que se complementa) se rellena la casilla 29 con su signo cambiado."""
     desde, hasta = periodo_de_fechas(ejercicio.anio, periodo)
     c = Calculo111(ejercicio.anio, periodo, desde, hasta)
-    asientos = sesion.scalars(
-        select(Asiento).where(
-            Asiento.ejercicio_id == ejercicio.id, Asiento.fecha >= desde, Asiento.fecha <= hasta,
-            Asiento.subtipo.is_(None) | Asiento.subtipo.not_in(SUBTIPOS_QUE_NO_SON_OPERACIONES),
-        ).order_by(Asiento.fecha, Asiento.tipo, Asiento.numero)
-    ).all()
+    asientos = asientos_con(sesion, ejercicio.empresa_id, ("4751", CUENTA_DE_SUELDOS), SUBTIPOS_QUE_NO_SON_OPERACIONES)
+    documentos: list = []  # (línea, asiento, factura) de las retenciones que se declaran al pagar
     lineas_de_factura: dict[tuple[int, str], Linea111] = {}  # una factura puede repartirse en varios asientos: su base cuenta una sola vez
     for a in asientos:
         retencion = sum((ap.haber - ap.debe for ap in a.apuntes if ap.cuenta.codigo.startswith("4751")), CERO)
         if es_nomina(a):
-            c.lineas += lineas_de_nomina(sesion, ejercicio, a, retencion)
+            if desde <= a.fecha <= hasta:
+                c.lineas += lineas_de_nomina(sesion, ejercicio, a, retencion)
             continue
         if a.tipo == TIPO_TESORERIA:  # un movimiento de banco sólo cuenta si es una nómina
             continue
@@ -169,7 +169,8 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
             if ap.cuenta.codigo.startswith(("40", "41")):
                 acreedores[ap.cuenta.codigo] += ap.haber - ap.debe
         if not acreedores:
-            c.avisos.append(f"El asiento {a.identificador} retiene {retencion} pero no tiene ninguna cuenta de acreedor (40 o 41): no se sabe quién es el perceptor")
+            if desde <= a.fecha <= hasta:
+                c.avisos.append(f"El asiento {a.identificador} retiene {retencion} pero no tiene ninguna cuenta de acreedor (40 o 41): no se sabe quién es el perceptor")
             continue
         total_acreedores = sum(acreedores.values(), CERO)
         factura = factura_del_asiento(sesion, a)
@@ -186,10 +187,11 @@ def calcular_111(sesion: Session, ejercicio: Ejercicio, periodo: int, *, anterio
                 if anterior is not None:
                     anterior.retencion += _dec(parte)
                     continue
-            c.lineas.append(Linea111(a.identificador, a.fecha, cuenta, (tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else cuenta), tercero.nif if tercero else None,
-                                     _dec(percepcion), _dec(parte)))
+            documentos.append((Linea111(a.identificador, a.fecha, cuenta, (tercero.nombre if tercero else cuenta_db.nombre if cuenta_db else cuenta), tercero.nif if tercero else None,
+                                        _dec(percepcion), _dec(parte)), a, factura))
             if base is not None:
-                lineas_de_factura[(factura.id, cuenta)] = c.lineas[-1]
+                lineas_de_factura[(factura.id, cuenta)] = documentos[-1][0]
+    c.lineas += repartir(sesion, ejercicio, "111", documentos, ("percepcion", "retencion"), desde, hasta, c.avisos)
     retenciones = CERO
     for trabajo, (perceptores, percepciones, retenido) in ((True, (1, 2, 3)), (False, (7, 8, 9))):
         lineas = [l for l in c.lineas if l.trabajo is trabajo]

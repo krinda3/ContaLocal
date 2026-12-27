@@ -22,6 +22,7 @@ from contalocal.db.modelos import BORRADOR, DESCARTADA, GENERADA, PRESENTADA, SU
 from contalocal.domain.errores import ErrorContable
 from contalocal.ficheros_aeat.fichero111 import CODIFICACION, DISENO_SHA256, DISENO_VERSION, Declaracion111, generar
 from contalocal.servicios.modelo111 import SUBTIPOS_QUE_NO_SON_OPERACIONES, Calculo111, calcular_111
+from contalocal.servicios.pago_de_retenciones import FUERA_DEL_PROGRAMA, POR_PAGO
 from contalocal.servicios.modelo303 import periodo_de_fechas
 from contalocal.servicios.entorno import exigir_base_real
 from contalocal.servicios.plazos import plazo
@@ -134,7 +135,7 @@ def registrar_externa_111(
         tipo_declaracion="I" if ingresado > 0 else "N", resultado=ingresado, casillas=json.dumps({str(k): str(v) for k, v in casillas.items() if v}),
         domiciliar=False, anterior_id=previa.id if isinstance(previa, PresentacionAeat) else None, creada_por=quien,
         justificante=justificante, csv=csv or None, presentada_en=datetime.combine(fecha, datetime.min.time()), presentada_por=quien,
-        observaciones="Presentada fuera del programa y anotada a mano",
+        observaciones="Presentada fuera del programa y anotada a mano", criterio=FUERA_DEL_PROGRAMA,
     )
     p.eventos.append(PresentacionEvento(usuario=quien, evento="presentada", detalle=f"Anotada a mano (presentada fuera del programa) · justificante {justificante} · resultado {ingresado}", momento=datetime.now()))
     sesion.add(p)
@@ -239,7 +240,7 @@ def crear_borrador(
     p = PresentacionAeat(
         empresa_id=empresa.id, modelo=MODELO, anio=ejercicio.anio, periodo=f"{periodo}T", estado=BORRADOR, tipo_presentacion=tipo_presentacion,
         tipo_declaracion=tipo_de_declaracion(calculo[30], domiciliar=domiciliar), resultado=calculo[30], casillas=json.dumps({str(k): str(v) for k, v in sorted(calculo.casillas.items())}),
-        domiciliar=domiciliar, nrc=(nrc or None), nrc_importe=importe_nrc, anterior_id=previa.id if isinstance(previa, PresentacionAeat) else None, creada_por=quien,
+        domiciliar=domiciliar, criterio=POR_PAGO, nrc=(nrc or None), nrc_importe=importe_nrc, anterior_id=previa.id if isinstance(previa, PresentacionAeat) else None, creada_por=quien,
     )
     p.eventos.append(PresentacionEvento(usuario=quien, evento="creada", detalle=f"{len(calculo.lineas)} retención(es); resultado {calculo[30]}"))
     sesion.add(p)
