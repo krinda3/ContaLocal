@@ -80,6 +80,11 @@ def _establecer_vencimientos(
     sesion: Session, ejercicio: Ejercicio, asiento: Asiento, apunte: Apunte, plazos: list[PlazoVencimiento]
 ) -> tuple[list[Vencimiento], list[str]]:
     existentes = _vencimientos_del_apunte(sesion, apunte)
+    if any(p.id_existente for p in plazos):  # cada plazo, con su vencimiento (no por posición)
+        por_id = {v.id: v for v in existentes}
+        casados = [por_id.pop(p.id_existente, None) for p in plazos]
+        resto = list(por_id.values())
+        existentes = [v if v is not None else Vencimiento(ejercicio_id=ejercicio.id) for v in casados] + resto
     for sobrante in existentes[len(plazos):]:
         if _con_pagos(sesion, sobrante):
             raise DocumentoConPagos(f"El vencimiento del {sobrante.fecha} de la cuenta {apunte.cuenta.codigo} ya tiene cobros o pagos; no se puede quitar")

@@ -36,6 +36,7 @@ class PlazoVencimiento:
     banco: Banco | None = None  # banco previsto
     forma_pago: FormaPago | None = None
     anterior_id: int | None = None  # en una apertura, el vencimiento del ejercicio anterior que continúa
+    id_existente: int | None = None  # al rehacer una apertura, el vencimiento que se actualiza (conserva sus cobros y pagos)
 
 
 def importe_a_vencer(factura: Factura) -> Decimal:

@@ -4,6 +4,7 @@ Cada cuenta se asigna a la línea cuyo prefijo coincide más largo (p. ej. 2403 
 Un prefijo con asterisco (`*551`) es el de la «Configuración de cuentas anuales (PYME)» del programa anterior para las cuentas que van **según el signo de su saldo**: al activo si es deudor y al pasivo si es acreedor.
 **Política de saldos de signo contrario**: salvo las cuentas con asterisco, como en el programa anterior, cada cuenta suma con su signo dentro de su línea (un proveedor 410 con saldo deudor resta de «Acreedores comerciales» en lugar de pasar al activo). Si el PGC
 llevaría un saldo al otro lado del balance (anticipos a proveedores, clientes acreedores…), se avisa en `avisos` para que lo decida quien deposita las cuentas.
+Cada empresa puede llevar cuentas a otra línea (`mapa_cuentas`): lo que ella cambia manda sobre el reparto del plan.
 Las cuentas con saldo que no caen en ninguna línea salen en `sin_asignar`, nunca se pierden en silencio: el total del balance siempre cuadra con el de gestión (`estados_contables`) cuando no hay ninguna sin asignar.
 Los dos estados excluyen siempre los asientos de regularización y de cierre (subtipos R y Z): con ellos, la PyG saldría a cero y el balance, vacío.
 """
@@ -16,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from contalocal.db.modelos import Ejercicio
+from contalocal.servicios import mapa_cuentas
 from contalocal.servicios.informes import balance_sumas_y_saldos, NIVEL_SUBCUENTA
 
 CERO = Decimal("0.00")
@@ -139,6 +141,9 @@ PYG = [
     Linea("D", "D) RESULTADO DEL EJERCICIO (C + 19)", 0, suma=("C", "19"), total=True),
 ]
 
+# líneas del modelo que de partida no recogen ninguna cuenta, pero a las que se puede llevar alguna
+VACIAS = ("A.VII", "B.II.1a", "PN.1.III.1", "PNC.VI", "PC.IV.1a", "18c")
+
 # cuentas que por su naturaleza tienen el saldo contrario al de su línea (amortizaciones, deterioros, acciones propias…): no son una anomalía
 CONTRARIAS_POR_NATURALEZA = ("28", "29", "39", "490", "493", "1030", "1040", "108", "109", "121", "557", "5580", "5585", "5595", "5598", "2493", "2494", "249")
 
@@ -190,7 +195,18 @@ def _lado_y_linea(cuenta: str, saldo: Decimal, pref_activo, pref_pasivo) -> tupl
     return None
 
 
-def _calcular(lineas: list[Linea], propios: dict[str, Decimal]) -> list[LineaCalculada]:
+def lineas_asignables(lineas: list[Linea]) -> list[tuple[str, str]]:
+    """(id, nombre con sus apartados) de las líneas a las que se puede llevar una cuenta: las que no son suma de otras."""
+    ruta: list[str] = []
+    salida = []
+    for l in lineas:
+        ruta = ruta[: l.nivel] + [l.etiqueta]
+        if not l.suma and not l.total and (l.cuentas or l.id in VACIAS):
+            salida.append((l.id, " › ".join(ruta)))
+    return salida
+
+
+def _calcular(lineas: list[Linea], propios: dict[str, Decimal], cambiadas: dict[str, str] | None = None) -> list[LineaCalculada]:
     valores: dict[str, Decimal] = {}
 
     def valor(l: Linea) -> Decimal:
@@ -199,7 +215,13 @@ def _calcular(lineas: list[Linea], propios: dict[str, Decimal]) -> list[LineaCal
         return valores[l.id]
 
     por_id = {l.id: l for l in lineas}
-    return [LineaCalculada(l.id, l.etiqueta, l.nivel, valor(l) if (l.suma or l.cuentas or l.id in propios) else None, l.total, l.cuentas) for l in lineas]
+    anadidas: dict[str, tuple[str, ...]] = {}
+    for prefijo, id_ in sorted((cambiadas or {}).items()):
+        anadidas[id_] = anadidas.get(id_, ()) + (prefijo,)
+    return [
+        LineaCalculada(l.id, l.etiqueta, l.nivel, valor(l) if (l.suma or l.cuentas or l.id in propios or l.id in anadidas) else None, l.total, l.cuentas + anadidas.get(l.id, ()))
+        for l in lineas
+    ]
 
 
 def _saldos(sesion: Session, ejercicio: Ejercicio, hasta=None) -> dict[str, tuple[str, Decimal]]:
@@ -219,6 +241,8 @@ def balance_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas_activo: lis
     """
     saldos = _saldos(sesion, ejercicio, hasta)
     pref_a, pref_p = _prefijos(lineas_activo), _prefijos(lineas_pasivo)
+    cambiadas = mapa_cuentas.cambios(sesion, ejercicio.empresa_id)
+    ids_activo, ids_pasivo = {l.id for l in lineas_activo}, {l.id for l in lineas_pasivo}
     propios: dict[str, Decimal] = {}
     sin_asignar, avisos = [], []
     detalle: dict[str, list[tuple[str, str, Decimal]]] = {}
@@ -230,7 +254,13 @@ def balance_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas_activo: lis
             resultado_abierto -= saldo
             detalle.setdefault(linea_resultado, []).append((cuenta, nombre, -saldo))
             continue
-        destino = _lado_y_linea(cuenta, saldo, pref_a, pref_p)
+        propia = mapa_cuentas.linea_cambiada(cuenta, cambiadas)
+        if propia in ids_activo:
+            destino = ("activo", propia, False)
+        elif propia in ids_pasivo:
+            destino = ("pasivo", propia, False)
+        else:
+            destino = _lado_y_linea(cuenta, saldo, pref_a, pref_p)
         if destino is None:
             sin_asignar.append((cuenta, nombre, saldo))
             continue
@@ -244,8 +274,8 @@ def balance_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas_activo: lis
                           f"el PGC lo llevaría al {'pasivo' if lado == 'activo' else 'activo'} (se resta dentro de su línea, como el programa anterior)")
     if resultado_abierto:
         propios["P:" + linea_resultado] = propios.get("P:" + linea_resultado, CERO) + resultado_abierto
-    activo = _calcular(lineas_activo, {k: v for k, v in propios.items() if not k.startswith("P:")})
-    pasivo = _calcular(lineas_pasivo, {k[2:]: v for k, v in propios.items() if k.startswith("P:")})
+    activo = _calcular(lineas_activo, {k: v for k, v in propios.items() if not k.startswith("P:")}, {p: i for p, i in cambiadas.items() if i in ids_activo})
+    pasivo = _calcular(lineas_pasivo, {k[2:]: v for k, v in propios.items() if k.startswith("P:")}, {p: i for p, i in cambiadas.items() if i in ids_pasivo})
     ta, tp = next(l.importe for l in activo if l.id == "TA"), next(l.importe for l in pasivo if l.id == "TP")
     if not sin_asignar and ta != tp:
         avisos.append(f"El activo ({ta}) y el patrimonio neto y pasivo ({tp}) no coinciden: diferencia {ta - tp}")
@@ -261,6 +291,8 @@ def resultados_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas: list[Li
     """El motor de la cuenta de resultados, con las líneas de un modelo. `extra`: importes que no salen de las cuentas de los grupos 6 y 7 (líneas calculadas aparte)."""
     b = balance_sumas_y_saldos(sesion, ejercicio, nivel=NIVEL_SUBCUENTA, desde=desde, hasta=hasta, excluir_subtipos=SIN_CIERRE)
     prefijos = _prefijos(lineas)
+    ids = {l.id for l in lineas}
+    cambiadas = {p: i for p, i in mapa_cuentas.cambios(sesion, ejercicio.empresa_id).items() if p[0] in "67" and i in ids}
     propios: dict[str, Decimal] = {}
     sin_asignar = []
     detalle: dict[str, list[tuple[str, str, Decimal]]] = {}
@@ -270,14 +302,15 @@ def resultados_con_modelo(sesion: Session, ejercicio: Ejercicio, lineas: list[Li
         saldo = f.debe - f.haber
         if saldo == 0:
             continue
-        destino = _linea_de(f.cuenta, prefijos)
+        propia = mapa_cuentas.linea_cambiada(f.cuenta, cambiadas)
+        destino = (propia, False) if propia else _linea_de(f.cuenta, prefijos)
         if destino is None:
             sin_asignar.append((f.cuenta, f.nombre, saldo))
             continue
         propios[destino[0]] = propios.get(destino[0], CERO) - saldo
         detalle.setdefault(destino[0], []).append((f.cuenta, f.nombre, -saldo))
     propios.update(extra or {})
-    estado = Estado(_calcular(lineas, propios), sin_asignar, detalle=detalle)
+    estado = Estado(_calcular(lineas, propios, cambiadas), sin_asignar, detalle=detalle)
     if sin_asignar:
         estado.avisos.append(f"{len(sin_asignar)} cuenta(s) con saldo no tienen línea asignada en el modelo: el resultado no incluye {sum((-s for _, _, s in sin_asignar), CERO)}")
     return estado

@@ -74,7 +74,7 @@ En [Auditoría de integridad](pantalla:auditoria): los **errores** impiden cerra
 
 ### 15. Presentar los modelos
 
-En la caja **Liquidaciones**: el [303](pantalla:modelo-303) y el [111](pantalla:modelo-111) del trimestre. En enero, el [390](pantalla:modelo-390) (con el 4T) y el [190](pantalla:modelo-190). Cada uno se hace en tres botones numerados (generar, copiar para presentar, registrar la presentación): [Los modelos de la AEAT](tema:modelos).
+En la caja **Liquidaciones**: el [303](pantalla:modelo-303) y el [111](pantalla:modelo-111) del trimestre. En enero, el [390](pantalla:modelo-390) (con el 4T) y el [190](pantalla:modelo-190). Antes del 111 y del [115](pantalla:modelo-115), tenga **anotados los pagos**: la retención se declara al pagar la factura. Cada uno se hace en tres botones numerados (generar, copiar para presentar, registrar la presentación): [Los modelos de la AEAT](tema:modelos).
 
 ### 16. Cuando toca: 202, libros y depósito
 

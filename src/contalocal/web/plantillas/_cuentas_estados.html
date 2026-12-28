@@ -1,0 +1,24 @@
+{% set base = "/e/" ~ ctx.slug ~ "/" ~ ctx.ejercicio.anio ~ "/" ~ listado.nombre %}
+<form class="formulario" hx-post="{{ base }}/accion/cambiar" hx-target="#modal-contenido" hx-swap="innerHTML">
+  <h2 id="modal-titulo">Cambiar las cuentas del Balance y de PyG</h2>
+  {% for er in errores %}<div class="aviso error" role="alert">{{ er }}</div>{% endfor %}
+  <p class="suave">Elija una cuenta (o escriba cómo empieza, para llevar varias a la vez) y la línea a la que debe ir. El cambio vale para esta empresa en <strong>todos sus ejercicios</strong>, también en el depósito de cuentas y en el modelo 200.</p>
+  <div class="campo"><label for="prefijo">Cuenta o comienzo de cuenta</label><input id="prefijo" name="prefijo" type="text" value="{{ prefijo }}" list="lista-cuentas-estados" inputmode="numeric" autocomplete="off">
+    <datalist id="lista-cuentas-estados">{% for c, n in cuentas %}<option value="{{ c }}">{{ n }}</option>{% endfor %}</datalist></div>
+  <div class="campo"><label for="linea">Línea</label>
+    <select id="linea" name="linea">
+      <option value="">— elija la línea —</option>
+      {% for grupo, lineas in grupos %}<optgroup label="{{ grupo }}">{% for id, texto in lineas %}<option value="{{ id }}" {% if id == linea %}selected{% endif %}>{{ texto }}</option>{% endfor %}</optgroup>{% endfor %}
+    </select></div>
+  {% if cambiados %}
+  <h3>Cambios hechos</h3>
+  <table class="lineas"><thead><tr><th>Cuentas que empiezan por</th><th>Van a</th><th>Quitar el cambio</th></tr></thead>
+    <tbody>{% for p, estado, texto in cambiados %}<tr><td>{{ p }}</td><td>{{ estado }}: {{ texto }}</td><td><input type="checkbox" name="quitar" value="{{ p }}" aria-label="Quitar el cambio de {{ p }}"></td></tr>{% endfor %}</tbody>
+  </table>
+  <label class="inline"><input type="checkbox" name="restaurar"> Volver al reparto oficial del plan (quita todos los cambios)</label>
+  {% endif %}
+  <div class="botones-formulario">
+    <button type="button" class="boton" data-cerrar-modal>Cancelar</button>
+    <button type="submit" class="boton primario">Guardar</button>
+  </div>
+</form>

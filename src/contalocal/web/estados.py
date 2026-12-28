@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import select
+
 from contalocal.domain.errores import ErrorContable
 from contalocal.exportacion.tabla import DINERO, TEXTO
 from contalocal.servicios.cuentas_anuales import COLUMNAS_PN
@@ -175,13 +177,75 @@ class ListadoPyGOficial(_ListadoOficial):
     funciones = {"pymes": _pyg, "esfl": _resultados_esfl}
 
 
+ESTADO_RESULTADOS = "Pérdidas y ganancias"
+
+
+def _lineas_de_los_estados(tipo_plan: str) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Las líneas a las que se puede llevar una cuenta, agrupadas como se eligen: activo, patrimonio neto y pasivo, y resultados."""
+    from contalocal.servicios import cuentas_anuales as ca
+    from contalocal.servicios import cuentas_anuales_esfl as esfl
+
+    activo, pasivo, resultados = (ca.ACTIVO, ca.PASIVO, ca.PYG) if tipo_plan == "pymes" else (esfl.ACTIVO_ESFL, esfl.PASIVO_ESFL, esfl.RESULTADOS_ESFL)
+    return [("Balance: activo", ca.lineas_asignables(activo)), ("Balance: patrimonio neto y pasivo", ca.lineas_asignables(pasivo)), (ESTADO_RESULTADOS, ca.lineas_asignables(resultados))]
+
+
 class ListadoCuentasDeEstados(Listado):
     nombre, titulo = "cuentas-de-estados", "Cuentas del Balance y de PyG"
     descripcion = ("Qué cuentas entran en cada línea del Balance y de la cuenta de Pérdidas y ganancias oficiales del ejercicio, con lo que aporta cada una. Junto a cada línea, entre paréntesis, los comienzos de cuenta "
-                   "que recoge (con asterisco, según el signo del saldo). Arriba salen las cuentas con saldo que no entran en ninguna línea. El reparto es el del plan contable y no se cambia desde aquí.")
+                   "que recoge (con asterisco, según el signo del saldo). Arriba salen las cuentas con saldo que no entran en ninguna línea. El reparto de partida es el del plan contable; con «Cambiar cuentas» puede llevar una cuenta a otra línea.")
+    acciones_extra = [("✎ Cambiar cuentas", "accion/cambiar")]
     columnas = [Col("estado", "Estado", TEXTO, 1), Col("linea", "Línea", TEXTO, 5), Col("cuenta", "Cuenta", TEXTO, 1.1), Col("nombre", "Nombre de la cuenta", TEXTO, 3), Col("importe", "Importe", DINERO, 1.3)]
 
+    def accion(self, ctx, accion, items):
+        from contalocal.db.modelos import Cuenta
+        from contalocal.servicios import mapa_cuentas
+
+        if accion != "cambiar":
+            raise ErrorContable("Acción desconocida")
+        grupos = _lineas_de_los_estados(ctx.empresa.tipo_plan)
+        nombres = {id_: (estado, texto) for estado, lineas in grupos for id_, texto in lineas}
+        propios = mapa_cuentas.cambios(ctx.sesion, ctx.empresa.id)
+        todas = ctx.sesion.scalars(select(Cuenta).where(Cuenta.empresa_id == ctx.empresa.id).order_by(Cuenta.codigo))
+        cuentas = [(c.codigo, c.nombre) for c in todas if c.es_subcuenta]
+        base = dict(errores=[], grupos=grupos, cuentas=cuentas, prefijo="", linea="")
+
+        def cambiados(mapa):
+            return [(p, *nombres.get(i, ("", i))) for p, i in sorted(mapa.items())]
+
+        if items is None:
+            return "_cuentas_estados.html", dict(base, cambiados=cambiados(propios))
+        datos = {k: (v or "").strip() for k, v in items if isinstance(v, str)}
+        prefijo, linea = datos.get("prefijo", ""), datos.get("linea", "")
+        nuevos = dict(propios)
+        try:
+            for k, v in items:
+                if k == "quitar":
+                    nuevos.pop(v, None)
+            if datos.get("restaurar") == "on":
+                nuevos = {}
+            elif prefijo or linea:
+                digitos = max((len(c) for c, _ in cuentas), default=8)
+                if not (prefijo.isascii() and prefijo.isdigit() and len(prefijo) <= digitos and prefijo[0] != "0"):
+                    raise ErrorContable(f"Escriba una cuenta, o su comienzo, con solo cifras (hasta {digitos})")
+                if linea not in nombres:
+                    raise ErrorContable("Elija la línea a la que va la cuenta")
+                de_resultados = nombres[linea][0] == ESTADO_RESULTADOS
+                if de_resultados != (prefijo[0] in "67"):
+                    raise ErrorContable("Las cuentas de los grupos 6 y 7 van a líneas de Pérdidas y ganancias, y las demás a líneas del Balance")
+                nuevos[prefijo] = linea
+            elif nuevos == propios:
+                raise ErrorContable("No ha indicado ningún cambio")
+            mapa_cuentas.guardar(ctx.sesion, ctx.empresa.id, nuevos)
+            ctx.sesion.commit()
+        except ErrorContable as ex:
+            ctx.sesion.rollback()
+            return "_cuentas_estados.html", dict(base, errores=[str(ex)], prefijo=prefijo, linea=linea, cambiados=cambiados(propios))
+        return None, {"mensaje": "Reparto de cuentas guardado"}
+
     def filas(self, ctx, params):
+        from contalocal.servicios import mapa_cuentas
+
+        propios = mapa_cuentas.cambios(ctx.sesion, ctx.empresa.id)
         esfl = ctx.empresa.tipo_plan != "pymes"
         estados = (("Balance", (_balance_esfl if esfl else _balance)(ctx.sesion, ctx.ejercicio)), ("PyG", (_resultados_esfl if esfl else _pyg)(ctx.sesion, ctx.ejercicio)))
         filas = []
@@ -195,7 +259,10 @@ class ListadoCuentasDeEstados(Listado):
                     continue
                 prefijos = f" ({', '.join(l.cuentas)})" if l.cuentas else ""
                 filas.append(Fila(None, dict(estado=estado, linea=l.etiqueta + prefijos, importe=l.importe or None), clase="resumen"))
-                filas += [Fila(None, dict(estado=estado, linea=l.etiqueta, cuenta=c, nombre=n, importe=i)) for c, n, i in cuentas]
+                filas += [
+                    Fila(None, dict(estado=estado, linea=l.etiqueta, cuenta=c, nombre=n + (" (cambiada por usted)" if mapa_cuentas.linea_cambiada(c, propios) == l.id else ""), importe=i))
+                    for c, n, i in cuentas
+                ]
         return filas
 
     def subtitulo(self, ctx, params):

@@ -108,7 +108,8 @@ def importes_de_las_cuentas(sesion: Session, ejercicio: Ejercicio) -> Importes:
             if actual or anterior or id_ in TOTALES_SIEMPRE:
                 filas.append(FilaImporte(codigo, nombres[id_], actual, anterior, confirmado, id_, tabla is CODIGOS_PYG))
     sin_codigo = []
-    propias = {(False, l.id) for l in (*ACTIVO, *PASIVO) if l.cuentas} | {(True, l.id) for l in PYG if l.cuentas}  # las sumas se calculan solas: sólo importan las líneas con cuentas propias
+    # las sumas se calculan solas: sólo importan las líneas con cuentas propias (las del plan y las que la empresa haya llevado allí)
+    propias = {(es_pyg, l.id) for es_pyg, estados in ((False, (balance, balance_ant)), (True, (resultados, resultados_ant))) for e in estados if e is not None for l in e.lineas if l.cuentas}
     for es_pyg, estado, ant in ((False, balance, balance_ant), (True, resultados, resultados_ant)):
         for l in estado.lineas:
             if (es_pyg, l.id) in con_codigo or (es_pyg, l.id) not in propias or not (l.importe or _importe(ant, l.id)):

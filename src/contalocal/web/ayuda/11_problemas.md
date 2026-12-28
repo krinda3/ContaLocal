@@ -21,6 +21,10 @@ Los mensajes rojos del programa dicen **por qué** no se pudo hacer algo. Estas 
 - **No encuentro un fichero que generé.** Se guarda en el almacén del programa y, con **Copiar para presentar**, se copia a su carpeta de descargas con un nombre claro (por ejemplo `EMPRESA_A_AEAT_303_2026_1T.303`). «Abrir la carpeta de copias» la abre.
 - **Un modelo ya está «Presentado» y quiero cambiarlo.** Lo presentado no se toca: se presenta una rectificativa, complementaria o sustitutiva ([Los modelos de la AEAT](tema:modelos#rectificar-una-declaracion)).
 
+- **Una retención no sale en el 111 o en el 115.** Se declara en el trimestre en que se **paga** la factura: anote el pago contra su vencimiento ([cuándo se declara](tema:modelos#cuando-se-declara-una-retencion-al-pagar)).
+- **Falta algo en un año ya cerrado.** Se puede reabrir aunque ya trabaje en el siguiente ([Reabrir](tema:cierre#reabrir-cuando-ya-se-trabaja-en-el-ano-siguiente)).
+- **Una cuenta sale en una línea del Balance o de PyG que no es la suya.** Llévela a otra con [Cuentas del Balance y de PyG](tema:contabilidad#cambiar-que-cuentas-van-a-cada-linea).
+
 ## Con la sede de la AEAT
 
 - **La sede rechaza el fichero.** Copie el **código y el texto** del mensaje. Suelen indicar la casilla o el dato que falla. Si es un error del programa, avíselo con ese mensaje.

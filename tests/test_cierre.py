@@ -139,11 +139,11 @@ def test_reabrir_deshace_el_cierre_y_la_apertura(sesion, emp):
     assert {a.subtipo for a in sesion.scalars(select(Asiento))} <= {None, "M"}  # no queda ni cierre, ni regularización, ni apertura
     # se puede volver a cerrar
     assert cerrar_ejercicio(sesion, emp, exigir_auditoria=False).apertura is not None
-    # y no se reabre si el nuevo ya tiene movimientos
+    # si el nuevo ya tiene movimientos, se reabre igual y se conserva con su apertura
     nuevo = ejercicio_siguiente(sesion, emp)
     _mov(sesion, nuevo, 7, date(2027, 2, 1), ("57200001", "10"), ("10000000", "-10"))
-    with pytest.raises(ErrorContable, match="ya tiene movimientos"):
-        reabrir_ejercicio(sesion, emp)
+    assert reabrir_ejercicio(sesion, emp) is True
+    assert not emp.cerrado and "A" in {a.subtipo for a in sesion.scalars(select(Asiento).where(Asiento.ejercicio_id == nuevo.id))}
 
 
 def test_reabrir_deshace_tambien_la_regularizacion_y_al_volver_a_cerrar_se_recalcula(sesion, emp):
@@ -333,3 +333,70 @@ def test_un_asiento_cambiado_que_no_cuadra_no_se_graba(sesion, emp):
     apertura = _manuales(proponer_cierre(sesion, emp)["A"])[:-1]
     with pytest.raises(ErrorContable):
         cerrar_ejercicio(sesion, emp, cambios={"A": apertura}, exigir_auditoria=False)
+
+
+# ---------------------------------------------------------------------------- reabrir con el año siguiente en marcha
+
+
+def _cerrado_con_proveedor_pendiente(sesion, emp):
+    _mov(sesion, emp, 1, date(2026, 1, 2), ("57200001", "1000"), ("10000000", "-1000"))
+    grabar_extra(sesion, emp, fecha=date(2026, 3, 1), texto="GASTO", lineas=[
+        LineaManual("62900000", "D", D("200")),
+        LineaManual("41000001", "H", D("200"), vencimientos=[PlazoVencimiento(importe=D("-200"), fecha=date(2027, 1, 15))]),
+    ])
+    r = cerrar_ejercicio(sesion, emp)
+    nuevo = r.apertura.ejercicio
+    _mov(sesion, nuevo, 1, date(2027, 2, 1), ("62900000", "10"), ("57200001", "-10"))  # ya se trabaja en 2027
+    return nuevo
+
+
+def _de_apertura(sesion, nuevo):
+    return sesion.scalars(select(Vencimiento).where(Vencimiento.ejercicio_id == nuevo.id)).all()
+
+
+def _pagar(sesion, emp, nuevo, vencimiento, importe):
+    from contalocal.db.modelos import Banco, MovimientoBanco, Pago
+
+    banco = Banco(empresa_id=emp.empresa_id, numero=1, nombre="B", cuenta_id=sesion.scalars(select(Cuenta.id).where(Cuenta.codigo == "57200001")).one())
+    sesion.add(banco)
+    sesion.flush()
+    m = MovimientoBanco(ejercicio_id=nuevo.id, banco_id=banco.id, numero=1, fecha=date(2027, 1, 15))
+    sesion.add(m)
+    sesion.flush()
+    sesion.add(Pago(movimiento_id=m.id, vencimiento_id=vencimiento.id, importe=D(importe)))
+    sesion.flush()
+
+
+def test_reabrir_con_el_siguiente_en_marcha_conserva_la_apertura_y_al_cerrar_la_actualiza(sesion, emp):
+    nuevo = _cerrado_con_proveedor_pendiente(sesion, emp)
+    [antes] = _de_apertura(sesion, nuevo)
+    _pagar(sesion, emp, nuevo, antes, "-50")
+    assert reabrir_ejercicio(sesion, emp) is True
+    assert _saldo(sesion, nuevo, "62900000") == D("10.00")  # el año nuevo sigue ahí
+    _mov(sesion, emp, 5, date(2026, 12, 1), ("62900000", "30"), ("57200001", "-30"))
+    r = cerrar_ejercicio(sesion, emp, abrir_siguiente=False, exigir_auditoria=False)  # aunque se desmarque, la apertura que hay se rehace
+    assert r.apertura is not None
+    [despues] = _de_apertura(sesion, nuevo)
+    assert despues.id == antes.id and despues.importe == D("-200.00") and pendiente(sesion, despues) == D("-150.00")
+    assert _saldo(sesion, nuevo, "57200001") == D("960.00")  # 1000 - 30 de apertura, menos el gasto de 2027
+    assert any("se ha actualizado" in a and "57200001" in a for a in r.advertencias)
+
+
+def test_no_se_duplica_un_pago_anotado_en_los_dos_anios(sesion, emp):
+    nuevo = _cerrado_con_proveedor_pendiente(sesion, emp)
+    [v] = _de_apertura(sesion, nuevo)
+    _pagar(sesion, emp, nuevo, v, "-200")
+    reabrir_ejercicio(sesion, emp)
+    origen = sesion.scalars(select(Vencimiento).where(Vencimiento.ejercicio_id == emp.id)).one()
+    origen.importe = D("-120")  # como si en 2026 solo quedara pendiente menos de lo ya pagado en 2027
+    sesion.flush()
+    with pytest.raises(ErrorContable, match="en los dos años"):
+        cerrar_ejercicio(sesion, emp, exigir_auditoria=False)
+
+
+def test_no_se_reabre_si_el_siguiente_esta_cerrado(sesion, emp):
+    nuevo = _cerrado_con_proveedor_pendiente(sesion, emp)
+    nuevo.cerrado = True
+    sesion.flush()
+    with pytest.raises(ErrorContable, match="reábralo primero"):
+        reabrir_ejercicio(sesion, emp)

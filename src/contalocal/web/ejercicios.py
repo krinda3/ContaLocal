@@ -104,7 +104,8 @@ class ListadoEjercicios(Listado):
             filas.append(Fila(str(ej.anio), dict(
                 anio=ej.anio, desde=ej.fecha_inicio, hasta=ej.fecha_fin, estado="Cerrado" if ej.cerrado else "Abierto", resultado=_resultado(ctx, ej) or None,
                 asientos=ctx.sesion.scalar(select(func.count()).select_from(Asiento).where(Asiento.ejercicio_id == ej.id)),
-                cierre=cierre.identificador if cierre else None, apertura=f"{apertura.identificador} ({siguiente.anio})" if apertura else None,
+                cierre=cierre.identificador if cierre else None,
+                apertura=(f"{apertura.identificador} ({siguiente.anio})" + ("" if ej.cerrado else " · por actualizar")) if apertura else None,
             )))
         return filas
 
@@ -193,9 +194,11 @@ class ListadoEjercicios(Listado):
                 if r.advertencias:
                     mensaje += ". Ojo: " + " · ".join(r.advertencias)
             elif accion == "reabrir":
-                svc.reabrir_ejercicio(ctx.sesion, ej)
+                conservado = svc.reabrir_ejercicio(ctx.sesion, ej)
                 anotar_al_confirmar(ctx.sesion, ctx.config.almacen, ctx.empresa.codigo, f"reapertura del ejercicio {ej.anio}")
-                mensaje = f"Ejercicio {ej.anio} reabierto: se deshicieron el asiento de cierre, la regularización de ingresos y gastos y la apertura del siguiente"
+                mensaje = f"Ejercicio {ej.anio} reabierto: se deshicieron el asiento de cierre y la regularización de ingresos y gastos"
+                mensaje += (f". El {ej.anio + 1} ya tiene movimientos, así que su apertura se conserva: se actualizará cuando vuelva a cerrar {ej.anio}" if conservado
+                            else ", y la apertura del siguiente")
             else:
                 raise ErrorContable("Acción desconocida")
             ctx.sesion.commit()

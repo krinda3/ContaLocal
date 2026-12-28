@@ -45,7 +45,22 @@ Hay dos clases, que no son lo mismo:
 | [Balance oficial](pantalla:balance-oficial) y [PyG oficial](pantalla:pyg-oficial) | Según el modelo de **PYMES** (o de entidades sin fines lucrativos), con las líneas del modelo y el ejercicio anterior. Las cuentas con saldo de signo contrario al de su línea se restan dentro de ella (como hacía el programa anterior) y se avisa |
 | [Estado de cambios en el patrimonio neto](pantalla:estado-cambios-pn) | Del saldo final del año anterior al del actual, con una columna por componente. «Operaciones con socios» recoge capital, prima, acciones propias, aportaciones y dividendo a cuenta; «Otras variaciones» es lo que falta (normalmente, la aplicación del resultado del año anterior) |
 
-En [Cuentas del Balance y de PyG](pantalla:cuentas-de-estados) se ve qué cuentas entran en cada línea de los dos estados oficiales y cuáles, teniendo saldo, no entran en ninguna.
+## Cambiar qué cuentas van a cada línea
+
+En [Cuentas del Balance y de PyG](pantalla:cuentas-de-estados) se ve qué cuentas entran en cada línea de los dos estados oficiales y cuáles, teniendo saldo, no entran en ninguna. Con **Cambiar cuentas** se lleva una cuenta a otra línea:
+
+1. Elija la cuenta, o escriba cómo empieza para llevar varias a la vez (`551` son todas las 551…).
+2. Elija la línea y guarde. En la lista, la cuenta sale en su línea nueva con **«cambiada por usted»**.
+3. Para deshacerlo, marque **«Quitar el cambio»**, o **«Volver al reparto oficial del plan»** para quitarlos todos.
+
+- Lo que usted cambia **manda sobre el reparto del plan**; entre dos cambios suyos gana el que tiene más cifras.
+- Una cuenta cambiada va siempre a esa línea, **sea su saldo deudor o acreedor**.
+- Las cuentas de los grupos **6 y 7** solo van a líneas de Pérdidas y ganancias; las demás, a líneas del Balance. No se puede dejar una cuenta fuera: el balance no cuadraría.
+- El cambio es de **esa empresa** y vale para **todos sus ejercicios**, también para el depósito de cuentas y el modelo 200. Lo ya depositado o presentado no cambia, pero un estado que vuelva a sacar de un año anterior sí.
+
+## Otros detalles de los listados
+
+Al **buscar en el Libro Mayor**, cada cuenta que queda a la vista conserva **su total**.
 
 Los estados oficiales **no incluyen la regularización ni el cierre**: salen igual antes y después de cerrar. Son los que se usan para el modelo 200 y el depósito de cuentas.
 

@@ -11,10 +11,26 @@ Esta caja (**Ejercicio**) reúne lo que garantiza que la contabilidad es correct
 - **Cerrar el ejercicio** hace cuatro cosas: **regulariza** los ingresos y gastos (los lleva a la cuenta de pérdidas y ganancias), crea el **asiento de cierre**, **abre el ejercicio siguiente** con sus asientos de apertura (se puede desmarcar) y marca el ejercicio como cerrado.
 - **El cierre exige una auditoría sin errores.** Los avisos no lo impiden, pero conviene mirarlos.
 - Un ejercicio **cerrado no admite cambios**: facturas, asientos y banco quedan bloqueados.
-- **Reabrir** deshace el cierre completo: borra el asiento de cierre, la regularización y la apertura del ejercicio siguiente (solo si éste no tiene más movimientos que su apertura). Al volver a cerrar se regulariza de nuevo con lo que haya.
+- **Reabrir** deshace el cierre: borra el asiento de cierre y la regularización. Al volver a cerrar se regulariza de nuevo con lo que haya. Vea abajo qué pasa con el ejercicio siguiente.
 - **Nuevo ejercicio** crea uno vacío cuando hace falta (por ejemplo, el primero de una empresa).
 
 > **Cierre solo cuando todo esté presentado.** Cerrar un ejercicio y reabrirlo queda anotado en el registro de cambios, así que no es peligroso, pero evite reabrir uno ya presentado: los modelos que usted presentó dejarían de coincidir con los libros.
+
+## Reabrir cuando ya se trabaja en el año siguiente
+
+Es lo normal: ya lleva meses del año nuevo y aparece una factura o un ajuste del anterior. Se puede **reabrir las veces que haga falta**:
+
+1. **Reabra** el ejercicio. Si el siguiente solo tiene su apertura, se borra. Si ya hay en él facturas, asientos o banco, **no se toca nada**: se conserva con su apertura, y en la lista la apertura sale como **«por actualizar»**.
+2. Haga los cambios en el ejercicio reabierto.
+3. **Vuelva a cerrarlo.** La apertura del siguiente se rehace con los saldos nuevos (aunque desmarque «Abrir el ejercicio siguiente»), y el programa dice **qué cuentas han cambiado**.
+
+Qué conviene saber:
+
+- Los **cobros y pagos ya anotados** en el año nuevo sobre los vencimientos de la apertura **se conservan**.
+- No anote el mismo cobro o pago en los dos años. Si al cerrar quedara pendiente menos de lo ya pagado en el año nuevo, el programa **no cierra** y dice cuál es.
+- Si en el año nuevo ya **aplicó el resultado** (de la 129 a reservas) y el resultado cambia, ajuste ese asiento por la diferencia.
+- Si el ejercicio siguiente **también está cerrado**, reabra antes ese; después cierre los dos por orden.
+- Los cambios hechos a mano en los asientos de cierre o apertura se pierden al reabrir.
 
 ## Auditoría de integridad
 

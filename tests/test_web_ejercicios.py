@@ -140,7 +140,7 @@ def test_reabrir_el_ejercicio(cliente):
     assert "cerrado" in _disparo(_cerrar(cliente))["mensaje"]["texto"]  # se puede volver a cerrar
 
 
-def test_no_se_reabre_si_el_siguiente_ya_tiene_movimientos(cliente):
+def test_se_reabre_aunque_el_siguiente_ya_tenga_movimientos(cliente):
     _cerrar(cliente)
     s = _sesion(cliente)
     ej27 = s.scalar(select(Ejercicio).where(Ejercicio.anio == 2027))
@@ -148,7 +148,8 @@ def test_no_se_reabre_si_el_siguiente_ya_tiene_movimientos(cliente):
     s.commit()
     s.close()
     r = cliente.post(f"{BASE}/guardar", data={"id": "2026", "accion": "reabrir"})
-    assert "ya tiene movimientos además de la apertura" in r.text and _estado(cliente)["ejercicios"][2026] is True
+    assert "su apertura se conserva" in str(_disparo(r)) + r.text and _estado(cliente)["ejercicios"][2026] is False
+    assert "por actualizar" in cliente.get(f"{BASE}/tabla").text
 
 
 def test_la_auditoria_con_errores_bloquea_el_cierre(cliente):
@@ -264,3 +265,17 @@ def test_un_cambio_que_no_casa_pide_confirmacion(cliente):
     cliente.post(f"{BASE}/guardar", data=datos | {"aceptar_diferencias": "on"})
     assert _estado(cliente)["ejercicios"] == {2026: True, 2027: False}
 
+
+
+def test_cambiar_las_cuentas_del_balance(cliente):
+    base = BASE.rsplit("/", 1)[0] + "/cuentas-de-estados"
+    assert "Cambiar cuentas" in cliente.get(base).text
+    assert "Balance: activo" in cliente.get(f"{base}/accion/cambiar").text
+    r = cliente.post(f"{base}/accion/cambiar", data={"prefijo": "62", "linea": "B.VI"})
+    assert "grupos 6 y 7" in r.text
+    r = cliente.post(f"{base}/accion/cambiar", data={"prefijo": "572", "linea": "A.VII"})
+    assert "guardado" in r.headers["HX-Trigger"]
+    assert "cambiada por usted" in cliente.get(f"{base}/tabla").text
+    assert "Quitar el cambio" in cliente.get(f"{base}/accion/cambiar").text
+    cliente.post(f"{base}/accion/cambiar", data={"quitar": "572"})
+    assert "cambiada por usted" not in cliente.get(f"{base}/tabla").text

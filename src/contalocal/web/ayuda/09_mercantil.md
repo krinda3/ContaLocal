@@ -81,4 +81,5 @@ Los botones de Conta se marcan con ✓ al darlos.
 - **Los titulares reales** que pide D2 son los socios con **más del 25 %** del capital; los demás no se incluyen.
 - Si D2 muestra un error obligatorio, apunte su código y corrija el dato en Conta (casi siempre en los datos de cierre o en la ficha de la empresa) y vuelva a preparar.
 - Las cuentas se depositan en el **modelo de PYMES**: balance, cuenta de pérdidas y ganancias, estado de cambios en el patrimonio neto y memoria.
+- El balance y la cuenta de pérdidas y ganancias salen con el [reparto de cuentas](tema:contabilidad#cambiar-que-cuentas-van-a-cada-linea) de la empresa, incluidos los cambios que haya hecho.
 - Un depósito vencido se multa (de 1.200 a 60.000 €) y el Registro puede cerrar la hoja de la sociedad: el programa **vigila el plazo** y avisa una semana antes.

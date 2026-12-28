@@ -25,6 +25,8 @@ from contalocal.db.modelos import (
     Asiento,
     Cuenta,
     Ejercicio,
+    Factura,
+    MovimientoBanco,
     Parametro,
     Vencimiento,
 )
@@ -181,6 +183,66 @@ def ejercicio_siguiente(sesion: Session, ejercicio: Ejercicio) -> Ejercicio:
     return nuevo
 
 
+def _casar_vencimientos(sesion: Session, apertura: Asiento, anteriores: list[tuple[Vencimiento, Decimal]]) -> dict[int, list[Vencimiento]]:
+    """Al rehacer una apertura: qué vencimientos de la que había continúan cada vencimiento pendiente del ejercicio anterior.
+
+    Los cobros y pagos anotados en el año nuevo cuelgan de ellos, así que se conservan los mismos registros en vez de crear otros.
+    """
+    viejos = sorted(sesion.scalars(select(Vencimiento).where(Vencimiento.apunte_id.in_([a.id for a in apertura.apuntes]))), key=lambda o: o.id)
+    casados: dict[int, list[Vencimiento]] = {}
+    libres = []
+    ids = {v.id for v, _ in anteriores}
+    for o in viejos:
+        if o.anterior_id in ids:
+            casados.setdefault(o.anterior_id, []).append(o)
+        else:
+            libres.append(o)
+    for v, pte in anteriores:  # aperturas sin el enlace guardado: misma cuenta, fecha e importe
+        if v.id in casados:
+            continue
+        for o in libres:
+            if o.anterior_id is None and o.importe == pte and o.fecha == v.fecha and cuenta_efectiva(o).codigo == cuenta_efectiva(v).codigo:
+                casados[v.id] = [o]
+                libres.remove(o)
+                break
+    for o in libres:
+        if o.pagos:
+            raise ErrorContable(
+                f"La apertura del {apertura.fecha.year} tiene un vencimiento de {_euros(o.importe)} (cuenta {cuenta_efectiva(o).codigo}) con cobros o pagos, "
+                f"pero en {apertura.fecha.year - 1} ya no figura pendiente. Si anotó el mismo cobro o pago en los dos años, quite uno."
+            )
+        sesion.delete(o)
+    sesion.flush()
+    return casados
+
+
+def _plazos_de_apertura(v: Vencimiento, pte: Decimal, viejos: list[Vencimiento]) -> list[PlazoVencimiento]:
+    """Los plazos con que un vencimiento pendiente pasa a la apertura. Si ya estaba en ella se respetan sus fechas y bancos."""
+    if not viejos:
+        return [PlazoVencimiento(importe=pte, fecha=v.fecha, banco=v.banco_previsto, forma_pago=v.forma_pago, anterior_id=v.id)]
+    importes = [o.importe for o in viejos]
+    importes[-1] += pte - sum(importes, CERO)
+    for o, importe in zip(viejos, importes):
+        pagado = sum((p.importe for p in o.pagos), CERO)
+        if pagado and (importe * pagado < 0 or abs(importe) < abs(pagado)):
+            raise ErrorContable(
+                f"El vencimiento {v.origen_tipo} {v.origen_numero} ya tiene {_euros(abs(pagado))} cobrados o pagados en el año siguiente y ahora solo quedarían "
+                f"{_euros(abs(importe))} pendientes. Si anotó el mismo cobro o pago en los dos años, quite uno."
+            )
+    return [
+        PlazoVencimiento(importe=importe, fecha=o.fecha, banco=o.banco_previsto, forma_pago=o.forma_pago, anterior_id=v.id, id_existente=o.id)
+        for o, importe in zip(viejos, importes)
+    ]
+
+
+def _cambios_de_apertura(antes: dict[str, Decimal], ahora: dict[str, Decimal], anio: int) -> list[str]:
+    distintas = [f"{c} (de {_euros(antes.get(c, CERO))} a {_euros(ahora.get(c, CERO))})" for c in sorted(set(antes) | set(ahora)) if antes.get(c, CERO) != ahora.get(c, CERO)]
+    if not distintas:
+        return []
+    mas = f" y {len(distintas) - 8} más" if len(distintas) > 8 else ""
+    return [f"La apertura de {anio} se ha actualizado y cambian estas cuentas: {', '.join(distintas[:8])}{mas}. Si ya aplicó el resultado o ajustó alguna en {anio}, revíselo"]
+
+
 def abrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> ResultadoApertura:
     """Asiento de apertura del ejercicio siguiente (tipo 9, subtipo A, nº 1) con los vencimientos pendientes (`AsientoAperturaOtra`).
 
@@ -194,12 +256,14 @@ def abrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> ResultadoApertura:
         raise ErrorContable("No hay saldos que abrir en el ejercicio siguiente")
     nuevo = ejercicio_siguiente(sesion, ejercicio)
 
+    existente = _buscar(sesion, nuevo, SUBTIPO_APERTURA)
+    anteriores = [(v, pte) for v in sesion.scalars(select(Vencimiento).where(Vencimiento.ejercicio_id == ejercicio.id).order_by(Vencimiento.id)) if (pte := pendiente(sesion, v)) != 0]
+    viejos = _casar_vencimientos(sesion, existente, anteriores) if existente is not None else {}
+    saldos_antes = {a.cuenta.codigo: a.debe - a.haber for a in existente.apuntes} if existente is not None else None
+
     base: dict[str, Decimal] = dict(saldos)
     detalle: list[tuple[str, Decimal, str, Vencimiento | None]] = []  # cuenta, importe, texto, vencimiento
-    for v in sesion.scalars(select(Vencimiento).where(Vencimiento.ejercicio_id == ejercicio.id).order_by(Vencimiento.id)):
-        pte = pendiente(sesion, v)
-        if pte == 0:
-            continue
+    for v, pte in anteriores:
         cuenta = cuenta_efectiva(v)
         if cuenta is None:
             raise ErrorContable(f"El vencimiento {v.origen_tipo} {v.origen_numero} no tiene cuenta")
@@ -219,7 +283,7 @@ def abrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> ResultadoApertura:
     for cuenta, importe, texto, v in detalle:
         plazos = None
         if v is not None:
-            plazos = [PlazoVencimiento(importe=pendiente(sesion, v), fecha=v.fecha, banco=v.banco_previsto, forma_pago=v.forma_pago, anterior_id=v.id)]
+            plazos = _plazos_de_apertura(v, importe, viejos.get(v.id, []))
             arrastrados += 1
         lineas.append(LineaManual(cuenta, "D" if importe > 0 else "H", abs(importe), texto, plazos))
 
@@ -232,10 +296,16 @@ def abrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> ResultadoApertura:
             for l in lineas:
                 if l.cuenta == cuenta and l.vencimientos:
                     advertencias.append(f"La cuenta {cuenta} tiene vencimientos pendientes pero su saldo de apertura es 0: no se arrastran ({l.ayuda})")
+                    for p in l.vencimientos:
+                        viejo = sesion.get(Vencimiento, p.id_existente) if p.id_existente else None
+                        if viejo is not None:
+                            if viejo.pagos:
+                                raise ErrorContable(f"La cuenta {cuenta} se abriría con saldo 0 y tiene un vencimiento con cobros o pagos en {nuevo.anio}: no se puede rehacer la apertura")
+                            sesion.delete(viejo)
+                    sesion.flush()
                     l.vencimientos = None
                     arrastrados -= 1
 
-    existente = _buscar(sesion, nuevo, SUBTIPO_APERTURA)
     ordenadas = sorted(lineas, key=lambda l: (l.dh == "H", l.cuenta))
     extra = grabar_extra(
         sesion, nuevo, fecha=nuevo.fecha_inicio, texto="ASIENTO DE APERTURA", lineas=ordenadas,
@@ -243,6 +313,8 @@ def abrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> ResultadoApertura:
     )
     # No se propagan los avisos de «los vencimientos no suman el apunte»: en una apertura es normal, porque el apunte
     # agrupa la línea base de la cuenta y las de sus vencimientos (incluso de signo contrario).
+    if saldos_antes is not None:
+        advertencias += _cambios_de_apertura(saldos_antes, {a.cuenta.codigo: a.debe - a.haber for a in extra.asiento.apuntes}, nuevo.anio)
     return ResultadoApertura(nuevo, extra, arrastrados, advertencias)
 
 
@@ -356,6 +428,8 @@ def cerrar_ejercicio(
     regul = regularizacion.asiento if regularizacion else _buscar(sesion, ejercicio, SUBTIPO_REGULARIZACION)
     # El resultado del año es lo que la regularización lleva a P y G (el saldo de P y G puede arrastrar el del año anterior)
     resultado = -sum((ap.debe - ap.haber for ap in (regul.apuntes if regul else []) if ap.cuenta.codigo == pyg), CERO)
+    # Si el año siguiente ya tiene apertura (se reabrió éste), se rehace aunque no se pida: si no, quedaría desfasada
+    abrir_siguiente = abrir_siguiente or apertura_del_siguiente(sesion, ejercicio) is not None
     apertura = abrir_ejercicio(sesion, ejercicio) if abrir_siguiente else None
     if apertura is not None and SUBTIPO_APERTURA in cambios:
         apertura.extra = _sustituir(sesion, apertura.ejercicio, apertura.extra.asiento, cambios[SUBTIPO_APERTURA])
@@ -365,23 +439,42 @@ def cerrar_ejercicio(
     return ResultadoCierre(regularizacion, cierre, apertura, resultado, avisos)
 
 
-def reabrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> None:
-    """Deshace el cierre completo: borra el asiento de cierre, la regularización de ingresos y gastos y la apertura del siguiente
-    ejercicio (solo si éste no tiene más movimientos que su apertura). Al volver a cerrar se regulariza de nuevo con lo que haya."""
-    if not ejercicio.cerrado:
-        raise ErrorContable(f"El ejercicio {ejercicio.anio} no está cerrado")
-    siguiente = sesion.scalars(
+def _siguiente_de(sesion: Session, ejercicio: Ejercicio) -> Ejercicio | None:
+    return sesion.scalars(
         select(Ejercicio).where(Ejercicio.empresa_id == ejercicio.empresa_id, Ejercicio.fecha_inicio == date.fromordinal(ejercicio.fecha_fin.toordinal() + 1))
     ).first()
+
+
+def apertura_del_siguiente(sesion: Session, ejercicio: Ejercicio) -> Asiento | None:
+    siguiente = _siguiente_de(sesion, ejercicio)
+    return _buscar(sesion, siguiente, SUBTIPO_APERTURA) if siguiente is not None else None
+
+
+def _tiene_actividad(sesion: Session, ejercicio: Ejercicio) -> bool:
+    """¿Hay en el ejercicio algo más que su asiento de apertura?"""
+    consultas = (
+        select(func.count()).select_from(Asiento).where(Asiento.ejercicio_id == ejercicio.id, func.coalesce(Asiento.subtipo, "") != SUBTIPO_APERTURA),
+        select(func.count()).select_from(Factura).where(Factura.ejercicio_id == ejercicio.id),
+        select(func.count()).select_from(MovimientoBanco).where(MovimientoBanco.ejercicio_id == ejercicio.id),
+    )
+    return any(sesion.scalar(c) for c in consultas)
+
+
+def reabrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> bool:
+    """Deshace el cierre: borra el asiento de cierre y la regularización de ingresos y gastos. Al volver a cerrar se regulariza de nuevo.
+
+    Si el ejercicio siguiente no tiene más que su apertura, también se borra. Si ya se está trabajando en él, **se conserva
+    entero**, apertura incluida, y el próximo cierre la actualiza. Devuelve `True` en este segundo caso.
+    """
+    if not ejercicio.cerrado:
+        raise ErrorContable(f"El ejercicio {ejercicio.anio} no está cerrado")
+    siguiente = _siguiente_de(sesion, ejercicio)
+    if siguiente is not None and siguiente.cerrado:
+        raise ErrorContable(f"El ejercicio {siguiente.anio} también está cerrado: reábralo primero y después {ejercicio.anio}")
     ejercicio.cerrado = False
     sesion.flush()
-    if siguiente is not None:
-        otros = sesion.scalar(
-            select(func.count()).select_from(Asiento).where(Asiento.ejercicio_id == siguiente.id, func.coalesce(Asiento.subtipo, "") != SUBTIPO_APERTURA)
-        )
-        if otros:
-            ejercicio.cerrado = True
-            raise ErrorContable(f"El ejercicio {siguiente.anio} ya tiene movimientos además de la apertura; no se puede reabrir {ejercicio.anio}")
+    conservado = siguiente is not None and _tiene_actividad(sesion, siguiente)
+    if siguiente is not None and not conservado:
         apertura = _buscar(sesion, siguiente, SUBTIPO_APERTURA)
         if apertura is not None:
             eliminar_extra(sesion, siguiente, apertura)
@@ -391,3 +484,4 @@ def reabrir_ejercicio(sesion: Session, ejercicio: Ejercicio) -> None:
         asiento = _buscar(sesion, ejercicio, subtipo)
         if asiento is not None:
             eliminar_extra(sesion, ejercicio, asiento)
+    return conservado

@@ -104,7 +104,7 @@
   <div class="botones-formulario">
     <button type="button" class="boton" data-cerrar-modal>Cerrar la ventana</button>
     {% if ej.cerrado %}
-      <button type="submit" name="accion" value="reabrir" class="boton peligro" onclick="return confirm('¿Reabrir el ejercicio {{ ej.anio }}? Se deshacen el asiento de cierre, la regularización de ingresos y gastos y la apertura del ejercicio siguiente.')">Reabrir el ejercicio</button>
+      <button type="submit" name="accion" value="reabrir" class="boton peligro" onclick="return confirm('¿Reabrir el ejercicio {{ ej.anio }}? Se deshacen el asiento de cierre y la regularización de ingresos y gastos. La apertura del siguiente se borra si allí no hay nada más; si ya se está trabajando en él, se conserva y se actualizará al volver a cerrar.')">Reabrir el ejercicio</button>
     {% else %}
       <label class="inline"><input type="checkbox" name="abrir_siguiente" checked> Abrir el ejercicio siguiente</label>
       <button type="submit" name="accion" value="asientos" class="boton">{{ 'Volver a calcular los asientos' if propuesta else 'Ver y editar los asientos' }}</button>
@@ -112,5 +112,5 @@
               onclick="return confirm('¿Cerrar el ejercicio {{ ej.anio }}? Ya no admitirá movimientos hasta que se reabra.')">Cerrar el ejercicio</button>
     {% endif %}
   </div>
-  {% if ej.cerrado %}<p class="suave">Reabrir sólo es posible mientras el ejercicio siguiente no tenga más movimientos que su apertura.</p>{% endif %}
+  {% if ej.cerrado %}<p class="suave">Se puede reabrir aunque ya se trabaje en el ejercicio siguiente: al volver a cerrar, su apertura se actualiza. Si el siguiente está cerrado, reabra antes ese.</p>{% endif %}
 </form>

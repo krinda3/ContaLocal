@@ -103,11 +103,11 @@ El listado «Retenciones de IRPF» sigue siendo por fecha de factura: sus cifras
 
 ## Modelo 111
 
-Retenciones e ingresos a cuenta del **IRPF**, trimestral. Casi siempre se presenta **sin actividad** (si no hay retenciones). Si las hay, se calculan con las facturas con retención del trimestre.
+Retenciones e ingresos a cuenta del **IRPF**, trimestral. Casi siempre se presenta **sin actividad** (si no hay retenciones). Si las hay, se calculan con las facturas con retención **pagadas** en el trimestre y con las nóminas del trimestre.
 
 ## Modelo 115
 
-Retenciones por el **alquiler de locales y otros inmuebles urbanos** (el 19 % de la renta, sin IVA), trimestral. Se calcula con los asientos del trimestre que **cargan la cuenta 621** (arrendamientos) y abonan la 4751 (retenciones): la base es la renta sin IVA, la retención lo abonado a la 4751 y los arrendadores son las cuentas de acreedor (40 y 41) de esos asientos. **Las retenciones de alquileres no se cuentan en el 111**, y al revés.
+Retenciones por el **alquiler de locales y otros inmuebles urbanos** (el 19 % de la renta, sin IVA), trimestral. Se calcula con los alquileres **pagados** en el trimestre, a partir de los asientos que **cargan la cuenta 621** (arrendamientos) y abonan la 4751 (retenciones): la base es la renta sin IVA, la retención lo abonado a la 4751 y los arrendadores son las cuentas de acreedor (40 y 41) de esos asientos. **Las retenciones de alquileres no se cuentan en el 111**, y al revés.
 
 Los trimestres sin alquiler con retención **no hay que presentarlos**: el asistente del trimestre lo dice así. Si un alquiler no lleva retención (arrendador exento, por ejemplo con rentas de hasta 900 € al año) sale un aviso por si se olvidó retener. Los arrendadores sin NIF en su ficha también salen avisados, porque harán falta para el resumen anual (modelo 180). El resto de la pantalla (borrador, fichero, copia, registro con el PDF de la sede y complementaria) es igual que la del 111.
 
